@@ -18,13 +18,12 @@
 | `installer.nsi` | 설치파일 (NSIS) |
 | `sql/` | Supabase 설정 SQL (01 → 02 순서로 실행) |
 
-## 빌드
-```
-npm ci
-npx electron-builder --win dir --x64
-node set-exe-icon.mjs "dist/win-unpacked/EG ERP.exe" build/icon.ico
-makensis installer.nsi
-```
+## 새 버전 배포
+1. `app/index.html`의 `APP_VERSION`, `package.json`의 `version`을 올립니다.
+2. 커밋 후 `v버전` 태그(예: `v1.0.4`)를 push 하면 GitHub Actions가 Windows에서 설치파일을 만들어 Release에 올립니다.
+3. 직원 PC의 프로그램은 다음 실행 때 자동으로 업데이트됩니다.
+
+화면만 바꾸는 경우에는 `app/index.html`(APP_VERSION 증가)만 `main`에 push 해도 다음 실행 때 반영됩니다.
 
 ## 보안
 - 공개 키(`sb_publishable_…`)만 코드에 있습니다. 관리자 키는 넣지 마세요.

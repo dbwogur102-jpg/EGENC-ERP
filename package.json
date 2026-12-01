@@ -34,7 +34,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": true
     },
     "nsis": {
       "oneClick": false,
@@ -48,8 +48,18 @@
       "installerHeaderIcon": "build/icon.ico",
       "artifactName": "EG_ERP_Setup_${version}.${ext}",
       "language": "1042",
-      "displayLanguageSelector": false
-    }
+      "displayLanguageSelector": false,
+      "include": "build/installer.nsh",
+      "runAfterFinish": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "dbwogur102-jpg",
+        "repo": "EGENC-ERP",
+        "releaseType": "release"
+      }
+    ]
   },
   "devDependencies": {
     "electron": "^33.2.1",
