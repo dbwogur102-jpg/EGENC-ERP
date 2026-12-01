@@ -216,7 +216,7 @@ table.g .mute{color:#a2a8b2}
 #login .sw{background:none;border:0;color:var(--link);padding:0;font-weight:500;cursor:pointer;align-self:flex-start}
 #login .msg{font-size:13px;min-height:18px;color:var(--low-ink)}
 #login .msg.ok{color:var(--good)}
-#who{font-weight:500;color:var(--ink)}
+#who{font-weight:500;color:var(--ink);cursor:pointer}#who:hover{text-decoration:underline}
 </style>
 <div id="login" hidden>
   <form class="box" id="lg-f" autocomplete="on">
@@ -254,7 +254,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.01.10";
+const APP_VERSION="2026.12.01.11";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -331,7 +331,7 @@ const ERP={sb:null,session:null,admin:false,me:"",ready:null};
     try{const {data}=await sb.from("erp_profiles").select("name,is_admin,approved").eq("id",u.id).maybeSingle();ERP.admin=!!(data&&data.is_admin);approved=!!(data&&data.approved);ERP.me=(data&&data.name)||nm}catch(e){ERP.me=nm}
     if(!approved){$l("login").hidden=false;$l("lg-f").hidden=true;$l("lg-wait").hidden=false;$l("lg-wait-name").textContent=ERP.me;return}
     $l("lg-wait").hidden=true;$l("lg-f").hidden=false;
-    const who=$l("who");if(who)who.textContent=ERP.me+(ERP.admin?" (관리자)":"");
+    const who=$l("who");if(who){who.textContent=ERP.me+(ERP.admin?" (관리자)":"");who.title="MyPage (내 정보·비밀번호 변경)";who.onclick=()=>{location.hash="mypage"}}
     const lo=$l("logout");if(lo)lo.hidden=false;
     try{await loadAll()}catch(e){console.error(e);showLogin("데이터를 불러오지 못했습니다. 인터넷 연결을 확인하거나 관리자에게 문의하세요. ("+(e.message||e)+")");return}
     startRealtime();resolveReady();
@@ -412,9 +412,9 @@ const SIDEBAR={
   purch:[["구매관리",["order-new","rpt-unrecv","pur-new","pur-list"]],["재고현황",["rpt-stock","rpt-wh"]]],
   prod:[["생산/외주",["prod-new","prod-list","rpt-cons"]],["재고현황",["rpt-bom","rpt-stock"]]],
   etc:[["제출/회수",["lend-new","lend-list","rpt-ext"]],["기타이동",["move-new","move-list","adj-bulk","adj-new","adj-list"]]],
-  out:[["재고현황",["rpt-stock","rpt-wh","rpt-ext","rpt-bom","rpt-ledger","rpt-daily"]],["영업관리현황",["sale-list","pur-list","rpt-unrecv","prod-list","rpt-cons","rpt-month"]]]
+  out:[["재고현황",["dash","rpt-stock","rpt-wh","rpt-ext","rpt-bom","rpt-ledger","rpt-daily"]],["영업관리현황",["sale-list","pur-list","rpt-unrecv","prod-list","rpt-cons","rpt-month"]]]
 };
-const LABEL={mypage:"MyPage",items:"품목등록",partners:"거래처등록",whs:"창고등록",bom:"BOM등록",opening:"기초재고입력",company:"회사정보/결재란",users:"사용자 관리",
+const LABEL={mypage:"MyPage",dash:"재고 요약",items:"품목등록",partners:"거래처등록",whs:"창고등록",bom:"BOM등록",opening:"기초재고입력",company:"회사정보/결재란",users:"사용자 관리",
   "sale-new":"판매입력","sale-list":"판매현황","pur-new":"구매입력","pur-list":"구매현황","prod-new":"생산입력","prod-list":"생산입고/소모현황",
   "lend-new":"제출/회수 입력","lend-list":"제출/회수 현황","rpt-ext":"외부 반출 현황","move-new":"창고이동입력","move-list":"창고이동현황","adj-new":"재고조정(실사)입력","adj-bulk":"간편 재고조정","order-new":"발주서입력","rpt-unrecv":"미입고현황","rpt-cons":"BOM 대비 소모현황","adj-list":"재고조정현황",
   "rpt-stock":"재고현황","rpt-wh":"창고별재고현황","rpt-bom":"BOM환산재고현황","rpt-ledger":"재고수불부","rpt-daily":"일보","rpt-month":"월별매출/매입현황",
@@ -1375,11 +1375,26 @@ const V_bom={
 /* ================= MyPage & stubs ================= */
 const V_my={
   mount(){
-    $("#main").innerHTML='<h2 class="ptitle"><span class="star" aria-hidden="true">★</span>MyPage</h2><div id="my-b"></div>'+
-      '<form class="form" id="my-pw" autocomplete="off" style="max-width:640px;margin-top:22px"><b>비밀번호 변경</b><div class="fhead"><label class="f">새 비밀번호<input type="password" id="my-pw1" minlength="8" autocomplete="new-password" required></label><label class="f">새 비밀번호 확인<input type="password" id="my-pw2" minlength="8" autocomplete="new-password" required></label></div><div class="factions"><span class="hint">영문과 숫자를 섞어 8자 이상으로 정하세요.</span><span class="sp"></span><button type="submit" class="pri">변경</button></div></form>';
+    const u=(ERP.session&&ERP.session.user)||{};
+    $("#main").innerHTML='<h2 class="ptitle"><span class="star" aria-hidden="true">★</span>MyPage</h2>'+
+      '<div class="cols2" style="align-items:start"><div class="form"><b>내 정보</b><table class="g" style="margin-top:10px"><tbody>'+
+      '<tr><th style="width:110px">이름</th><td>'+esc(ERP.me||"")+'</td></tr><tr><th>이메일 (로그인 ID)</th><td>'+esc(u.email||"")+'</td></tr><tr><th>권한</th><td>'+(ERP.admin?'<span class="tag mv">관리자</span>':"직원")+'</td></tr><tr><th>가입일</th><td>'+esc(String(u.created_at||"").slice(0,10))+'</td></tr><tr><th>최근 로그인</th><td>'+esc(String(u.last_sign_in_at||"").slice(0,16).replace("T"," "))+'</td></tr></tbody></table></div>'+
+      '<form class="form" id="my-pw" autocomplete="off"><b>비밀번호 변경</b><div class="fhead"><label class="f">새 비밀번호<input type="password" id="my-pw1" minlength="8" autocomplete="new-password" required></label><label class="f">새 비밀번호 확인<input type="password" id="my-pw2" minlength="8" autocomplete="new-password" required></label></div><div class="factions"><span class="hint">영문과 숫자를 섞어 8자 이상으로 정하세요.</span><span class="sp"></span><button type="submit" class="pri">변경</button></div></form></div>'+
+      '<h2 style="margin-top:24px">내가 입력한 최근 전표</h2><div class="tw"><table class="g" id="my-sl"></table></div>';
     $("#my-pw").addEventListener("submit",async e=>{e.preventDefault();const a=$("#my-pw1").value,b=$("#my-pw2").value;
       if(a.length<8||!/[0-9]/.test(a)||!/[A-Za-z]/.test(a))return toast("영문과 숫자를 섞어 8자 이상으로 입력하세요.",1);if(a!==b)return toast("두 비밀번호가 다릅니다.",1);
       const {error}=await ERP.sb.auth.updateUser({password:a});if(error)return toast("바꾸지 못했습니다: "+error.message,1);e.target.reset();toast("비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 쓰세요.")});
+    this.update();
+  },
+  update(){
+    const t=$("#my-sl");if(!t)return;
+    const mine=S.slips.filter(s=>s.by&&s.by===S.uid).sort((a,b)=>-chrono(a,b)).slice(0,15);
+    t.innerHTML="<thead><tr><th>일자-No.</th><th>구분</th><th>내용</th><th>창고</th></tr></thead><tbody>"+(mine.length?mine.map(s=>{const ty=TYPE[s.type]||["",""],l=(s.lines||[])[0]||{};return "<tr><td>"+esc(s.date+"-"+String(s.no||"").split("-")[1])+'</td><td><span class="tag '+ty[1]+'">'+ty[0]+"</span></td><td>"+esc((s.partnerName?s.partnerName+" · ":"")+(l.name||"")+((s.lines||[]).length>1?" 외 "+((s.lines||[]).length-1)+"건":""))+"</td><td>"+esc(whName(s.wh))+"</td></tr>"}).join(""):'<tr><td class="empty" colspan="4">아직 직접 입력한 전표가 없습니다.</td></tr>')+"</tbody>";
+  }
+};
+const V_dash={
+  mount(){
+    $("#main").innerHTML='<h2 class="ptitle"><span class="star" aria-hidden="true">★</span>재고 요약</h2><div id="my-b"></div>';
     this.update();
   },
   update(){
@@ -1552,7 +1567,7 @@ const V_users={
   },
   update(){}
 };
-const VIEWS={users:()=>V_users,mypage:()=>V_my,items:()=>V_items,partners:()=>V_partners,whs:()=>V_whs,bom:()=>V_bom,company:()=>V_company,opening:()=>slipEntry("opening"),
+const VIEWS={users:()=>V_users,mypage:()=>V_my,dash:()=>V_dash,items:()=>V_items,partners:()=>V_partners,whs:()=>V_whs,bom:()=>V_bom,company:()=>V_company,opening:()=>slipEntry("opening"),
   "sale-new":()=>slipEntry("sale"),"pur-new":()=>slipEntry("purchase"),"move-new":()=>slipEntry("move"),"adj-new":()=>slipEntry("adjust"),"prod-new":prodEntry,"order-new":()=>slipEntry("order"),"rpt-unrecv":rptUnrecv,"adj-bulk":adjBulk,"rpt-cons":rptCons,
   "sale-list":()=>tradeList("sale","판매현황","sales_list"),"pur-list":()=>tradeList("purchase","구매현황","purchase_list"),"prod-list":prodList,
   "move-list":()=>simpleList("move","창고이동현황","transfer_list"),"adj-list":()=>simpleList("adjust","재고조정현황","adjustment_list"),"lend-new":lendEntry,"lend-list":lendList,"rpt-ext":rptExt,
@@ -1578,7 +1593,7 @@ function paintNav(){
   const link=id=>(id==="users"&&!ERP.admin)?"":'<a href="#'+id+'"'+(cur===id?' aria-current="page"':"")+">"+esc(LABEL[id])+"</a>"+(id==="rpt-wh"&&cur==="rpt-wh"?subCats():"");
   let side="";
   if(S.top==="inv1")side=SIDEBAR[S.sub].map(([g,ids])=>'<h3 class="'+(ids.includes(cur)?"on":"")+'">'+g+"</h3>"+ids.map(link).join("")).join("");
-  else if(S.top==="my")side='<h3 class="on">MyPage</h3>'+link("mypage")+"<h3>바로가기</h3>"+["sale-new","pur-new","prod-new","rpt-wh"].map(link).join("");
+  else if(S.top==="my")side='<h3 class="on">MyPage</h3>'+link("mypage")+"<h3>바로가기</h3>"+["dash","sale-new","pur-new","prod-new","rpt-wh"].map(link).join("");
   else side='<h3 class="on">'+esc(STUBS[S.top].title)+"</h3>"+STUBS[S.top].items.map(x=>'<span class="stubitem">'+esc(x)+"</span>").join("");
   $("#side").innerHTML=side;
   $("#quick").innerHTML=QUICK.map(id=>'<a href="#'+id+'" class="'+(S.view===id?"on":"")+'">'+esc(LABEL[id])+"</a>").join("");
