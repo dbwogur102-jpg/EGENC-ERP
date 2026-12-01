@@ -73,7 +73,7 @@ table.g.xl td.in{color:#1e6f45;font-weight:600}
 table.g.xl td.out{color:#b3261e;font-weight:600}
 table.g.xl tbody tr:nth-child(even) td{background:#fafbfd}
 table.g .code2{color:var(--link);font-size:12.5px;margin-right:4px}
-table.g .sub2{font-size:12px;color:var(--muted)}
+table.g .sub2{font-size:12px;color:var(--muted)}table.g .sub2.lot{color:#2a6fb0}tr.lotrow td{background:#f7fafd;font-size:12px}tr.lotrow td.lotmark{text-align:right;color:#8aa}
 .side .stubitem{display:block;padding:7px 18px 7px 36px;color:#9aa1ab;font-size:14.5px}
 main{overflow:auto;padding:22px 28px 56px;min-width:0;background:var(--surface)}
 .ptitle{display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:17px;font-weight:700;color:var(--ink)}
@@ -227,7 +227,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.01.8";
+const APP_VERSION="2026.12.01.9";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -429,13 +429,14 @@ const groupOptions=(sel,all)=>(all?'<option value="">전체</option>':"")+GROUPS
 /* ================= stock movement core ================= */
 function deltas(s){
   const out=[],L=s.lines||[];
-  if(s.type==="purchase"||s.type==="opening")L.forEach(l=>out.push({itemId:l.itemId,wh:s.wh,d:num(l.qty)}));
-  else if(s.type==="sale")L.forEach(l=>out.push({itemId:l.itemId,wh:s.wh,d:-num(l.qty)}));
-  else if(s.type==="move")L.forEach(l=>{out.push({itemId:l.itemId,wh:s.wh,d:-num(l.qty)});out.push({itemId:l.itemId,wh:s.toWh,d:num(l.qty)})});
-  else if(s.type==="adjust")L.forEach(l=>out.push({itemId:l.itemId,wh:s.wh,d:num(l.qty)}));
-  else if(s.type==="lend")L.forEach(l=>{out.push({itemId:l.itemId,wh:s.wh,d:-num(l.qty)});out.push({itemId:l.itemId,wh:EXT,d:num(l.qty)})});
-  else if(s.type==="ret")L.forEach(l=>{out.push({itemId:l.itemId,wh:EXT,d:-num(l.qty)});out.push({itemId:l.itemId,wh:l.toWh||s.toWh,d:num(l.qty)})});
-  else if(s.type==="produce"){L.forEach(l=>out.push({itemId:l.itemId,wh:s.wh,d:num(l.qty)}));(s.parts||[]).forEach(p=>out.push({itemId:p.itemId,wh:s.partWh||s.wh,d:-num(p.qty)}))}
+  const P=(l,wh,d)=>out.push({itemId:l.itemId,wh,d,lot:l.lot||""});
+  if(s.type==="purchase"||s.type==="opening")L.forEach(l=>P(l,s.wh,num(l.qty)));
+  else if(s.type==="sale")L.forEach(l=>P(l,s.wh,-num(l.qty)));
+  else if(s.type==="move")L.forEach(l=>{P(l,s.wh,-num(l.qty));P(l,s.toWh,num(l.qty))});
+  else if(s.type==="adjust")L.forEach(l=>P(l,s.wh,num(l.qty)));
+  else if(s.type==="lend")L.forEach(l=>{P(l,s.wh,-num(l.qty));P(l,EXT,num(l.qty))});
+  else if(s.type==="ret")L.forEach(l=>{P(l,EXT,-num(l.qty));P(l,l.toWh||s.toWh,num(l.qty))});
+  else if(s.type==="produce"){L.forEach(l=>P(l,s.wh,num(l.qty)));(s.parts||[]).forEach(p=>P(p,s.partWh||s.wh,-num(p.qty)))}
   return out.filter(x=>x.d);
 }
 function planStock(dels,factor){
@@ -537,22 +538,59 @@ function confirmBtn(btn,label,fn){
   if(btn.dataset.sure){fn()}else{btn.dataset.sure="1";const o=btn.textContent;btn.textContent=label;setTimeout(()=>{if(btn.isConnected){delete btn.dataset.sure;btn.textContent=o}},3000)}
 }
 
+
+/* ===== 로트(차수·버전) ===== */
+const NOLOT="(로트 미지정)";
+let LOTC={ref:null,map:null};
+function lotIndex(){
+  if(LOTC.ref===S.slips&&LOTC.map)return LOTC.map;
+  const m=new Map();
+  [...S.slips].sort(chrono).forEach(s=>{
+    deltas(s).forEach(x=>{
+      const k=x.lot||NOLOT;let im=m.get(x.itemId);if(!im){im=new Map();m.set(x.itemId,im)}
+      let r=im.get(k);if(!r){r={lot:k,first:s.date,from:"",wh:{},orgs:{}};im.set(k,r)}
+      if(x.d>0&&!r.from&&(s.type==="purchase"||s.type==="opening"||s.type==="produce"))r.from=s.partnerName||(s.type==="produce"?"생산":"");
+      r.wh[x.wh]=Math.round(((r.wh[x.wh]||0)+x.d)*1e4)/1e4;
+    });
+    if(s.type==="lend"||s.type==="ret")(s.lines||[]).forEach(l=>{const im=m.get(l.itemId);const r=im&&im.get(l.lot||NOLOT);if(!r)return;const o=s.partnerName||"";r.orgs[o]=Math.round(((r.orgs[o]||0)+(s.type==="lend"?1:-1)*num(l.qty))*1e4)/1e4});
+  });
+  m.forEach(im=>im.forEach(r=>r.total=Math.round(Object.values(r.wh).reduce((a,b)=>a+b,0)*1e4)/1e4));
+  LOTC={ref:S.slips,map:m};return m;
+}
+function lotsOf(itemId){return [...((lotIndex().get(itemId))||new Map()).values()].sort((a,b)=>String(a.first).localeCompare(String(b.first))||a.lot.localeCompare(b.lot))}
+function lotAvail(itemId,wh,org){return lotsOf(itemId).map(r=>({lot:r.lot,q:org!==undefined?(r.orgs[org]||0):(r.wh[wh]||0)})).filter(x=>x.q>0)}
+function allocFIFO(itemId,wh,qty,org){
+  const out=[];let rest=qty;
+  for(const a of lotAvail(itemId,wh,org)){if(rest<=0)break;const t=Math.min(a.q,rest);out.push({lot:a.lot===NOLOT?"":a.lot,q:t});rest=Math.round((rest-t)*1e4)/1e4}
+  if(rest>0)out.push({lot:"",q:rest});
+  return out;
+}
+function splitByLot(line,lotSel,itemId,wh,org){
+  if(lotSel)return [{...line,lot:lotSel===NOLOT?"":lotSel}];
+  const al=allocFIFO(itemId,wh,num(line.qty),org);
+  return al.map(a=>{const x={...line,qty:a.q,lot:a.lot};if(line.price!==undefined&&line.supply!==undefined){x.supply=Math.round(a.q*num(line.price));x.vat=line.vat?Math.round(x.supply*0.1):0}return x});
+}
+function lotOptions(itemId,wh,org,cur){
+  const av=itemId?lotAvail(itemId,wh,org):[];
+  return '<option value="">자동 (오래된 순)</option>'+av.map(a=>'<option value="'+esc(a.lot)+'"'+(a.lot===cur?" selected":"")+">"+esc(a.lot)+" ("+fmt(a.q)+")</option>").join("");
+}
 /* ================= line editor for slips ================= */
 const ED_COLS={
-  sale:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["수량",1],["단가",1],["공급가액",1],["부가세",1],["합계",1],[""]],
-  purchase:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["수량",1],["단가",1],["공급가액",1],["부가세",1],["합계",1],[""]],
-  opening:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["수량",1],["단가",1],["금액",1],[""]],
-  move:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["보내는창고 재고",1],["이동수량",1],[""]],
+  sale:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["로트·버전"],["수량",1],["단가",1],["공급가액",1],["부가세",1],["합계",1],[""]],
+  purchase:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["로트·버전"],["수량",1],["단가",1],["공급가액",1],["부가세",1],["합계",1],[""]],
+  opening:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["로트·버전"],["수량",1],["단가",1],["금액",1],[""]],
+  move:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["보내는창고 재고",1],["로트·버전"],["이동수량",1],[""]],
   adjust:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["장부수량",1],["실사수량",1],["차이",1],[""]],
   bom:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["총재고",1],["소요량(1개당)",1],[""]]
 };
 function makeEditor(table,kind,ctx){
   const ed={L:[]};
-  const blank=()=>({code:"",qty:"",price:"",actual:""});
+  const blank=()=>({code:"",qty:"",price:"",actual:"",lot:""});
+  const lotCell=(i,l)=>(kind==="purchase"||kind==="opening")?'<td class="c-lot"><input data-i="'+i+'" data-f="lot" value="'+esc(l.lot)+'" placeholder="비우면 입고일" aria-label="로트 '+(i+1)+'행"'+dis()+"></td>":(kind==="sale"||kind==="move")?'<td class="c-lot"><select data-i="'+i+'" data-f="lot" aria-label="로트 '+(i+1)+'행" style="height:28px;max-width:220px"'+dis()+"></select></td>":"";
   const inp=(i,f,v,n)=>'<td class="'+(n?"c-num":"c-code")+'"><input data-i="'+i+'" data-f="'+f+'" value="'+esc(v)+'"'+(f==="code"?' list="dl-items" autocomplete="off"':' inputmode="decimal"')+(n?' style="text-align:right"':"")+' aria-label="'+(f==="code"?"품목코드":f==="price"?"단가":f==="actual"?"실사수량":"수량")+" "+(i+1)+'행"'+dis()+"></td>";
   const d=(i,k,n)=>'<td class="d'+(n?" n":"")+'" data-i="'+i+'" data-d="'+k+'"></td>';
   const row=(i,l)=>{
-    let h='<tr><td class="idx">'+(i+1)+"</td>"+inp(i,"code",l.code)+d(i,"name")+d(i,"spec")+d(i,"unit")+d(i,"stock",1);
+    let h='<tr><td class="idx">'+(i+1)+"</td>"+inp(i,"code",l.code)+d(i,"name")+d(i,"spec")+d(i,"unit")+d(i,"stock",1)+lotCell(i,l);
     if(kind==="sale"||kind==="purchase")h+=inp(i,"qty",l.qty,1)+inp(i,"price",l.price,1)+d(i,"supply",1)+d(i,"vat",1)+d(i,"total",1);
     else if(kind==="opening")h+=inp(i,"qty",l.qty,1)+inp(i,"price",l.price,1)+d(i,"supply",1);
     else if(kind==="move"||kind==="bom")h+=inp(i,"qty",l.qty,1);
@@ -570,6 +608,8 @@ function makeEditor(table,kind,ctx){
   ed.derive=i=>{
     const r=ed.calc(ed.L[i]);
     table.querySelectorAll('[data-i="'+i+'"][data-d]').forEach(td=>{const k=td.dataset.d,v=r[k];td.textContent=typeof v==="number"?(ed.L[i].code?fmt(v):""):v;td.classList.toggle("neg",typeof v==="number"&&v<0)});
+    const sel=table.querySelector('select[data-i="'+i+'"][data-f="lot"]');
+    if(sel){const key=(r.it?r.it.id:"")+"|"+ctx().wh;if(sel.dataset.k!==key||!sel.options.length){sel.innerHTML=lotOptions(r.it?r.it.id:"",ctx().wh,undefined,ed.L[i].lot);sel.dataset.k=key;if(![...sel.options].some(o=>o.value===ed.L[i].lot))ed.L[i].lot=""}}
   };
   ed.foot=()=>{
     const tf=table.tFoot;if(!tf)return;
@@ -646,11 +686,15 @@ function slipEntry(kind){
           if(kind==="adjust"){
             if(l.actual==="")return toast(it.code+"의 실사수량을 입력하세요.",1);
             const diff=num(l.actual)-stockAt(it,c.wh);if(!diff)continue;
-            out.push({itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:diff,book:stockAt(it,c.wh),actual:num(l.actual)});
+            const base={itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",book:stockAt(it,c.wh),actual:num(l.actual)};
+            if(diff>0)out.push({...base,qty:diff,lot:"재고조정 "+date});
+            else allocFIFO(it.id,c.wh,-diff).forEach(a2=>out.push({...base,qty:-a2.q,lot:a2.lot}));
           }else{
             const q=num(l.qty);if(q<=0)return toast(it.code+"의 수량을 0보다 크게 입력하세요.",1);
             const r=ed.calc(l);
-            out.push({itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:q,price:num(l.price),supply:r.supply,vat:(kind==="sale"||kind==="purchase")?r.vat:0});
+            const line={itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:q,price:num(l.price),supply:r.supply,vat:(kind==="sale"||kind==="purchase")?r.vat:0};
+            if(kind==="purchase"||kind==="opening")out.push({...line,lot:String(l.lot||"").trim()||date});
+            else out.push(...splitByLot(line,l.lot,it.id,c.wh));
           }
         }
         if(!out.length)return toast("장부수량과 실사수량이 모두 같아 조정할 내역이 없습니다.",1);
@@ -693,6 +737,7 @@ function prodEntry(){
       '<label class="f">생산수량<input id="pf-qty" inputmode="decimal" required style="text-align:right"'+dis()+"></label>"+
       '<label class="f">입고창고(완성품)<select id="pf-wh"'+dis()+">"+whOptions(S.whs[0].id)+"</select></label>"+
       '<label class="f">소모창고(자재)<select id="pf-pwh"'+dis()+">"+whOptions(S.whs[0].id)+"</select></label>"+
+      '<label class="f">완성품 로트·버전<input id="pf-lot" maxlength="40" placeholder="비우면 생산일"'+dis()+"></label>"+
       '<label class="f">적요<input id="pf-note" maxlength="100" placeholder="작업지시번호, 현장명"'+dis()+"></label>"+
       '</div><div class="hint" id="pf-name"></div><div id="pf-bomnote"></div><div class="tw"><table class="g ed" id="pf-parts"></table></div>'+
       '<div class="factions"><span class="hint">저장하면 완성품은 입고창고에 늘고, 자재는 소모창고에서 실제소모량만큼 줄어듭니다.</span><span class="sp"></span><button type="submit" class="pri" id="pf-save"'+dis()+">저장</button></div></form>";
@@ -708,8 +753,8 @@ function prodEntry(){
         const it=itemByCode($("#pf-item").value),q=num($("#pf-qty").value),date=$("#pf-date").value;
         if(!it)return toast("생산품목을 등록된 품목코드로 입력하세요.",1);
         if(q<=0)return toast("생산수량을 0보다 크게 입력하세요.",1);
-        const ps=parts.map(p=>{const pi=itemById(p.itemId);return {itemId:pi.id,code:pi.code,name:pi.name,spec:pi.spec||"",unit:pi.unit||"",qty:num(p.actual),bomQty:p.per*q}}).filter(p=>p.qty>0);
-        const slip={type:"produce",date,wh:$("#pf-wh").value,partWh:$("#pf-pwh").value,note:$("#pf-note").value.trim(),partnerName:"",lines:[{itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:q}],parts:ps};
+        const ps=[];parts.forEach(p=>{const pi=itemById(p.itemId);const base={itemId:pi.id,code:pi.code,name:pi.name,spec:pi.spec||"",unit:pi.unit||"",qty:num(p.actual),bomQty:p.per*q};if(base.qty>0)ps.push(...splitByLot(base,"",pi.id,$("#pf-pwh").value))});
+        const slip={type:"produce",date,wh:$("#pf-wh").value,partWh:$("#pf-pwh").value,note:$("#pf-note").value.trim(),partnerName:"",lines:[{itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:q,lot:$("#pf-lot").value.trim()||date}],parts:ps};
         const btn=$("#pf-save");btn.disabled=true;
         try{const s=await saveSlip(slip);toast("생산 전표 "+s.no+" 저장했습니다. "+it.name+" "+fmt(q)+(it.unit||"")+" 입고, 자재 "+ps.length+"종 소모");$("#pf-qty").value="";$("#pf-note").value="";rebuild();nameLine()}
         catch(err){toast(errMsg(err),1)}
@@ -864,7 +909,12 @@ function catView(cat){
       const where=outs.filter(r=>r.itemId===it.id).map(r=>esc(r.org)+" "+fmt(r.out)).join(", ");
       whs.forEach((w,j)=>T[j]+=stockAt(it,w.id));tExt+=stockAt(it,EXT);tAll+=totalStock(it);
       const cell=v=>'<td class="n'+(v?"":" mute")+'">'+fmt(v)+"</td>";
-      return '<tr><td class="code">'+esc(it.code)+'</td><td class="lnk wrap">'+esc(it.name)+'</td><td class="wrap">'+esc(it.spec||"")+"</td>"+whs.map(w=>cell(stockAt(it,w.id))).join("")+cell(stockAt(it,EXT))+'<td class="n"><b>'+fmt(totalStock(it))+'</b></td><td class="wrap">'+(where||'<span class="mute">-</span>')+"</td></tr>";
+      const lots=lotsOf(it.id).filter(r=>Object.values(r.wh).some(x=>x));
+      const one=lots.length===1&&lots[0].lot!==NOLOT?'<div class="sub2 lot">로트 '+esc(lots[0].lot)+"</div>":"";
+      const main='<tr'+(lots.length>1?' class="haslot"':"")+'><td class="code">'+esc(it.code)+'</td><td class="lnk wrap">'+esc(it.name)+one+(lots.length>1?'<div class="sub2 lot">로트 '+lots.length+'개 ▾</div>':"")+'</td><td class="wrap">'+esc(it.spec||"")+"</td>"+whs.map(w=>cell(stockAt(it,w.id))).join("")+cell(stockAt(it,EXT))+'<td class="n"><b>'+fmt(totalStock(it))+'</b></td><td class="wrap">'+(where||'<span class="mute">-</span>')+"</td></tr>";
+      if(lots.length<2)return main;
+      return main+lots.map(r=>{const og=Object.entries(r.orgs).filter(([,x])=>x>0).map(([o,x])=>esc(o)+" "+fmt(x)).join(", ");
+        return '<tr class="lotrow"><td class="lotmark">└</td><td class="wrap"><b>'+esc(r.lot)+'</b><div class="sub2">'+esc(r.first||"")+(r.from?" · "+esc(r.from):"")+'</div></td><td></td>'+whs.map(w=>cell(r.wh[w.id]||0)).join("")+cell(r.wh[EXT]||0)+'<td class="n">'+fmt(r.total)+'</td><td class="wrap">'+(og||'<span class="mute">-</span>')+"</td></tr>"}).join("");
     });
     $("#cv-stock").innerHTML="<thead><tr><th>품목코드</th><th>품목명</th><th>규격</th>"+whs.map(w=>'<th class="n">'+esc(w.name)+"</th>").join("")+'<th class="n">외부 반출</th><th class="n">합계</th><th>외부 반출처 (미회수)</th></tr></thead><tbody>'+
       (sRows.length?sRows.join(""):'<tr><td class="empty" colspan="'+(whs.length+6)+'">표시할 품목이 없습니다.</td></tr>')+"</tbody>"+
@@ -872,7 +922,7 @@ function catView(cat){
     // 2) 입출고 내역 (엑셀 형식)
     const ids=new Set(its.map(it=>it.id));const wn=id=>whName(id);const rows=[];
     [...S.slips].sort((a,b)=>-chrono(a,b)).forEach(sl=>{
-      const add=(l,o)=>{if(ids.has(l.itemId))rows.push({date:sl.date,code:l.code,name:l.name,cond:l.cond&&l.cond!=="정상"?l.cond:"",note:cleanNote([sl.note,l.note].filter(Boolean).join(" / ")),...o})};
+      const add=(l,o)=>{if(ids.has(l.itemId))rows.push({date:sl.date,code:l.code,name:l.name,lot:l.lot||"",cond:l.cond&&l.cond!=="정상"?l.cond:"",note:cleanNote([sl.note,l.note].filter(Boolean).join(" / ")),...o})};
       (sl.lines||[]).forEach(l=>{const q2=num(l.qty);
         if(sl.type==="purchase"||sl.type==="opening")add(l,{inQ:q2,inF:sl.partnerName||"",where:wn(sl.wh)});
         else if(sl.type==="produce")add(l,{inQ:q2,inF:"생산",where:wn(sl.wh)});
@@ -888,7 +938,7 @@ function catView(cat){
     const nq=(x)=>x?fmt(x):"";
     $("#cv-hist").innerHTML='<thead><tr><th rowspan="2">일자</th><th rowspan="2">품목</th><th colspan="2" class="grp">입고</th><th colspan="2" class="grp">출고 · 제출</th><th colspan="2" class="grp">회수</th><th rowspan="2" class="grp">상태</th><th rowspan="2">비고</th></tr>'+
       '<tr><th class="n grp">수량</th><th>입고처</th><th class="n grp">수량</th><th>제출처</th><th class="n grp">수량</th><th>회수처</th></tr></thead><tbody>'+
-      (rows.length?rows.slice(0,400).map((r,i,a)=>{if(r.cond)r.note=r.note.replace(new RegExp("\\s*/?\\s*상태:\\s*"+r.cond),"").replace(/^\s*\/\s*/,"");const dup=i>0&&a[i-1].date===r.date&&a[i-1].rawNote===r.rawNote&&r.rawNote;return r}).map((r,i,a)=>"<tr><td>"+esc(r.date)+'</td><td class="wrap"><span class="code2">'+esc(r.code)+"</span> "+esc(r.name)+"</td>"+
+      (rows.length?rows.slice(0,400).map((r,i,a)=>{if(r.cond)r.note=r.note.replace(new RegExp("\\s*/?\\s*상태:\\s*"+r.cond),"").replace(/^\s*\/\s*/,"");const dup=i>0&&a[i-1].date===r.date&&a[i-1].rawNote===r.rawNote&&r.rawNote;return r}).map((r,i,a)=>"<tr><td>"+esc(r.date)+'</td><td class="wrap"><span class="code2">'+esc(r.code)+"</span> "+esc(r.name)+(r.lot?'<div class="sub2 lot">로트 '+esc(r.lot)+"</div>":"")+"</td>"+
         '<td class="n grp in">'+nq(r.inQ)+'</td><td>'+v(r.inF)+"</td>"+
         '<td class="n grp out">'+nq(r.outQ)+'</td><td>'+v(r.outT)+(r.purpose?'<div class="sub2">'+esc(r.purpose)+"</div>":"")+"</td>"+
         '<td class="n grp in">'+nq(r.retQ)+'</td><td>'+v(r.retF)+"</td>"+
@@ -1206,14 +1256,14 @@ function extOutstanding(){
 const daysSince=d=>d?Math.floor((new Date(today())-new Date(d))/86400000):"";
 function lendEntry(){
   let mode="lend",L=[];
-  const blank=()=>({code:"",qty:"",cond:"정상",note:""});
+  const blank=()=>({code:"",qty:"",cond:"정상",note:"",lot:""});
   const outFor=(org,it)=>{const r=extOutstanding().get(org+"|"+it.id);return r?r.out:0};
-  const rowHtml=(i,l)=>'<tr><td class="idx">'+(i+1)+'</td><td class="c-code"><input data-i="'+i+'" data-f="code" list="dl-items" autocomplete="off" value="'+esc(l.code)+'" aria-label="품목코드 '+(i+1)+'행"'+dis()+'></td><td class="d" data-i="'+i+'" data-d="name"></td><td class="d" data-i="'+i+'" data-d="spec"></td><td class="d n" data-i="'+i+'" data-d="avail"></td><td class="c-num"><input data-i="'+i+'" data-f="qty" inputmode="decimal" style="text-align:right" value="'+esc(l.qty)+'" aria-label="수량 '+(i+1)+'행"'+dis()+'></td>'+
+  const rowHtml=(i,l)=>'<tr><td class="idx">'+(i+1)+'</td><td class="c-code"><input data-i="'+i+'" data-f="code" list="dl-items" autocomplete="off" value="'+esc(l.code)+'" aria-label="품목코드 '+(i+1)+'행"'+dis()+'></td><td class="d" data-i="'+i+'" data-d="name"></td><td class="d" data-i="'+i+'" data-d="spec"></td><td class="d n" data-i="'+i+'" data-d="avail"></td><td style="width:170px"><select data-i="'+i+'" data-f="lot" aria-label="로트 '+(i+1)+'행" style="height:28px;width:100%"'+dis()+'></select></td><td class="c-num"><input data-i="'+i+'" data-f="qty" inputmode="decimal" style="text-align:right" value="'+esc(l.qty)+'" aria-label="수량 '+(i+1)+'행"'+dis()+'></td>'+
     (mode==="ret"?'<td style="width:96px"><select data-i="'+i+'" data-f="cond" aria-label="상태 '+(i+1)+'행" style="height:28px"'+dis()+'>'+["정상","파손","불량"].map(c=>"<option"+(c===l.cond?" selected":"")+">"+c+"</option>").join("")+"</select></td>":"")+
     '<td><input data-i="'+i+'" data-f="note" value="'+esc(l.note)+'" maxlength="60" aria-label="비고 '+(i+1)+'행" placeholder="시리얼, 메모"'+dis()+'></td><td><button type="button" class="xs" data-del="'+i+'" aria-label="'+(i+1)+'행 삭제"'+dis()+'>✕</button></td></tr>';
   const render=()=>{
     while(L.length<5)L.push(blank());
-    $("#lf-ed").innerHTML="<thead><tr><th>#</th><th>품목코드</th><th>품목명</th><th>규격</th><th>"+(mode==="lend"?"보내는창고 재고":"이 기관 미회수")+"</th><th>"+(mode==="lend"?"제출 수량":"회수 수량")+"</th>"+(mode==="ret"?"<th>상태</th>":"")+"<th>비고</th><th></th></tr></thead><tbody>"+L.map((l,i)=>rowHtml(i,l)).join("")+"</tbody>";
+    $("#lf-ed").innerHTML="<thead><tr><th>#</th><th>품목코드</th><th>품목명</th><th>규격</th><th>"+(mode==="lend"?"보내는창고 재고":"이 기관 미회수")+"</th><th>로트·버전</th><th>"+(mode==="lend"?"제출 수량":"회수 수량")+"</th>"+(mode==="ret"?"<th>상태</th>":"")+"<th>비고</th><th></th></tr></thead><tbody>"+L.map((l,i)=>rowHtml(i,l)).join("")+"</tbody>";
     L.forEach((_,i)=>derive(i));
   };
   const derive=i=>{
@@ -1221,6 +1271,8 @@ function lendEntry(){
     const set=(k,v)=>{const td=$('#lf-ed [data-i="'+i+'"][data-d="'+k+'"]');if(td)td.textContent=v};
     set("name",it?it.name:(L[i].code?"(등록되지 않은 코드)":""));set("spec",it?it.spec||"":"");
     set("avail",!it?"":mode==="lend"?fmt(stockAt(it,$("#lf-wh").value)):fmt(outFor(org,it)));
+    const sel=$('#lf-ed select[data-i="'+i+'"][data-f="lot"]');
+    if(sel){const key=(it?it.id:"")+"|"+mode+"|"+$("#lf-wh").value+"|"+org+"|"+S.slips.length;if(sel.dataset.k!==key){sel.dataset.k=key;sel.innerHTML=lotOptions(it?it.id:"",$("#lf-wh").value,mode==="ret"?org:undefined,L[i].lot);L[i].lot=sel.value}}
   };
   const sync=()=>{
     mode=$("#lf-ret").checked?"ret":"lend";
@@ -1249,7 +1301,7 @@ function lendEntry(){
       $("#lf-ed").addEventListener("input",e=>{const t=e.target,f=t.dataset.f;if(!f)return;const i=+t.dataset.i;L[i][f]=t.value;
         if(f==="code"&&i===L.length-1&&t.value){L.push(blank());$("#lf-ed").tBodies[0].insertAdjacentHTML("beforeend",rowHtml(L.length-1,L[L.length-1]))}
         derive(i)});
-      $("#lf-ed").addEventListener("change",e=>{const t=e.target;if(t.dataset.f==="cond")L[+t.dataset.i].cond=t.value});
+      $("#lf-ed").addEventListener("change",e=>{const t=e.target;if(t.dataset.f==="cond"||t.dataset.f==="lot")L[+t.dataset.i][t.dataset.f]=t.value});
       $("#lf-ed").addEventListener("click",e=>{const b=e.target.closest("button[data-del]");if(b){L.splice(+b.dataset.del,1);render()}});
       $("#lf").addEventListener("submit",async e=>{
         e.preventDefault();
@@ -1261,7 +1313,8 @@ function lendEntry(){
           const it=itemByCode(l.code);if(!it)return toast("등록되지 않은 품목코드입니다: "+l.code,1);
           const q=num(l.qty);if(q<=0)return toast(it.code+"의 수량을 0보다 크게 입력하세요.",1);
           if(mode==="ret"){const o=(outs.get(org+"|"+it.id)||{out:0}).out;if(q>o)return toast(it.code+": "+org+"에 미회수 수량은 "+fmt(o)+"개입니다.",1)}
-          out.push({itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:q,cond:mode==="ret"?l.cond:"정상",note:l.note.trim(),toWh:mode==="ret"?(l.cond==="정상"?$("#lf-wh").value:BAD):EXT});
+          const base={itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:q,cond:mode==="ret"?l.cond:"정상",note:l.note.trim(),toWh:mode==="ret"?(l.cond==="정상"?$("#lf-wh").value:BAD):EXT};
+          out.push(...(mode==="ret"?splitByLot(base,l.lot,it.id,EXT,org):splitByLot(base,l.lot,it.id,$("#lf-wh").value)));
         }
         const p=S.partners.find(x=>x.name===org);
         const slip=mode==="lend"?{type:"lend",date,wh:$("#lf-wh").value,toWh:EXT,partnerId:p?p.id:"",partnerName:org,purpose:$("#lf-purpose").value.trim(),due:$("#lf-due").value,note:$("#lf-note").value.trim(),lines:out}
