@@ -1,6 +1,6 @@
 {
   "name": "eg-erp",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "EG ERP 재고관리",
   "main": "main.js",
   "scripts": {

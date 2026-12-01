@@ -210,7 +210,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.01.4";
+const APP_VERSION="2026.12.01.5";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -354,15 +354,15 @@ const SIDEBAR={
   sales:[["영업관리",["sale-new","sale-list"]],["재고현황",["rpt-stock","rpt-wh"]]],
   purch:[["구매관리",["pur-new","pur-list"]],["재고현황",["rpt-stock","rpt-wh"]]],
   prod:[["생산/외주",["prod-new","prod-list"]],["재고현황",["rpt-bom","rpt-stock"]]],
-  etc:[["기타이동",["move-new","move-list","adj-new","adj-list"]]],
-  out:[["재고현황",["rpt-stock","rpt-wh","rpt-bom","rpt-ledger","rpt-daily"]],["영업관리현황",["sale-list","pur-list","prod-list","rpt-month"]]]
+  etc:[["제출/회수",["lend-new","lend-list","rpt-ext"]],["기타이동",["move-new","move-list","adj-new","adj-list"]]],
+  out:[["재고현황",["rpt-stock","rpt-wh","rpt-ext","rpt-bom","rpt-ledger","rpt-daily"]],["영업관리현황",["sale-list","pur-list","prod-list","rpt-month"]]]
 };
 const LABEL={mypage:"MyPage",items:"품목등록",partners:"거래처등록",whs:"창고등록",bom:"BOM등록",opening:"기초재고입력",company:"회사정보/결재란",users:"사용자 관리",
   "sale-new":"판매입력","sale-list":"판매현황","pur-new":"구매입력","pur-list":"구매현황","prod-new":"생산입력","prod-list":"생산입고/소모현황",
-  "move-new":"창고이동입력","move-list":"창고이동현황","adj-new":"재고조정(실사)입력","adj-list":"재고조정현황",
+  "lend-new":"제출/회수 입력","lend-list":"제출/회수 현황","rpt-ext":"외부 반출 현황","move-new":"창고이동입력","move-list":"창고이동현황","adj-new":"재고조정(실사)입력","adj-list":"재고조정현황",
   "rpt-stock":"재고현황","rpt-wh":"창고별재고현황","rpt-bom":"BOM환산재고현황","rpt-ledger":"재고수불부","rpt-daily":"일보","rpt-month":"월별매출/매입현황",
   "stub-inv2":"재고 II","stub-acc1":"회계 I","stub-acc2":"회계 II","stub-pay":"급여"};
-const QUICK=["sale-list","rpt-wh","prod-list","rpt-ledger","rpt-month"];
+const QUICK=["rpt-wh","rpt-ext","lend-new","rpt-ledger","sale-list","prod-list"];
 const STUBS={
   inv2:{title:"재고 II",items:["시리얼/Lot 관리","바코드 출력·스캔","A/S 관리","재고잔량분석표","다규격별 재고현황","유통기한별 재고"]},
   acc1:{title:"회계 I",items:["전표입력","매입매출전표","채권·채무(미수금/미지급금)","거래처원장","계정별원장","전자세금계산서"]},
@@ -373,7 +373,7 @@ const HOME={};
 Object.entries(SIDEBAR).forEach(([sub,groups])=>groups.forEach(([,ids])=>ids.forEach(id=>{if(!HOME[id])HOME[id]=id.startsWith("rpt-")?"out":sub})));
 
 /* ================= state & helpers ================= */
-const DEF_WH=[{id:"w1",name:"입고창고"},{id:"w2",name:"출고창고"},{id:"w3",name:"본사창고"}];
+const DEF_WH=[{id:"w1",name:"본사창고"},{id:"w2",name:"본사 클린부스"},{id:"bad",name:"불량·파손"},{id:"ext",name:"외부 반출(제출)"}];
 const S={items:[],partners:[],boms:{},whs:DEF_WH,slips:[],capped:false,company:{name:"이지이엔씨",approvals:["담당","과장","팀장"]},
   db:null,user:null,uid:"",canWrite:true,live:"wait",names:{},desktop:null,downloads:null,top:"my",sub:null,view:"mypage",V:null};
 const $=(s,r=document)=>r.querySelector(s);
@@ -390,8 +390,10 @@ const itemById=id=>S.items.find(i=>i.id===id);
 const itemByCode=c=>{c=String(c||"").trim();return c?S.items.find(i=>String(i.code)===c):null};
 const stockAt=(it,wh)=>it?Number((it.stock||{})[wh])||0:0;
 const totalStock=it=>it?S.whs.reduce((a,w)=>a+stockAt(it,w.id),0):0;
-const TYPE={purchase:["구매","in"],sale:["판매","out"],produce:["생산","in"],move:["이동","mv"],adjust:["조정","adj"],opening:["기초재고","in"]};
-const GROUPS=["제품","반제품","원재료","부재료","상품","소모품"];
+const TYPE={purchase:["구매","in"],sale:["판매","out"],produce:["생산","in"],move:["이동","mv"],adjust:["조정","adj"],opening:["기초재고","in"],lend:["제출","out"],ret:["회수","in"]};
+const GROUPS=["제품","반제품","원재료","부재료","상품","소모품","타사제품","공구·장비"];
+const EXT="ext",BAD="bad";
+function withSysWh(list){const l=[...list];if(!l.some(w=>w.id===BAD))l.push({id:BAD,name:"불량·파손"});if(!l.some(w=>w.id===EXT))l.push({id:EXT,name:"외부 반출(제출)"});return l}
 let toastT;
 function toast(msg,err){const t=$("#toast");t.textContent=msg;t.className="on"+(err?" err":"");clearTimeout(toastT);toastT=setTimeout(()=>t.className="",err?6000:2600)}
 function errMsg(e){
@@ -404,7 +406,7 @@ function errMsg(e){
 }
 const dis=()=>S.canWrite?"":" disabled";
 const roNote=()=>S.canWrite?"":'<div class="note">'+(S.db?"보기 권한이라 입력할 수 없습니다. 소유자에게 참여자 권한을 요청하세요.":"공유 저장소에 연결되지 않아 입력할 수 없습니다. Claude에 로그인한 상태에서 열어 주세요.")+"</div>";
-const whOptions=sel=>S.whs.map(w=>'<option value="'+esc(w.id)+'"'+(w.id===sel?" selected":"")+">"+esc(w.name)+"</option>").join("");
+const whOptions=sel=>S.whs.filter(w=>w.id!=="ext").map(w=>'<option value="'+esc(w.id)+'"'+(w.id===sel?" selected":"")+">"+esc(w.name)+"</option>").join("");
 const groupOptions=(sel,all)=>(all?'<option value="">전체</option>':"")+GROUPS.map(g=>'<option'+(g===sel?" selected":"")+">"+g+"</option>").join("");
 
 /* ================= stock movement core ================= */
@@ -414,6 +416,8 @@ function deltas(s){
   else if(s.type==="sale")L.forEach(l=>out.push({itemId:l.itemId,wh:s.wh,d:-num(l.qty)}));
   else if(s.type==="move")L.forEach(l=>{out.push({itemId:l.itemId,wh:s.wh,d:-num(l.qty)});out.push({itemId:l.itemId,wh:s.toWh,d:num(l.qty)})});
   else if(s.type==="adjust")L.forEach(l=>out.push({itemId:l.itemId,wh:s.wh,d:num(l.qty)}));
+  else if(s.type==="lend")L.forEach(l=>{out.push({itemId:l.itemId,wh:s.wh,d:-num(l.qty)});out.push({itemId:l.itemId,wh:EXT,d:num(l.qty)})});
+  else if(s.type==="ret")L.forEach(l=>{out.push({itemId:l.itemId,wh:EXT,d:-num(l.qty)});out.push({itemId:l.itemId,wh:l.toWh||s.toWh,d:num(l.qty)})});
   else if(s.type==="produce"){L.forEach(l=>out.push({itemId:l.itemId,wh:s.wh,d:num(l.qty)}));(s.parts||[]).forEach(p=>out.push({itemId:p.itemId,wh:s.partWh||s.wh,d:-num(p.qty)}))}
   return out.filter(x=>x.d);
 }
@@ -924,7 +928,7 @@ const V_partners={
   mount(){
     $("#main").innerHTML='<h2 class="ptitle"><span class="star" aria-hidden="true">★</span>거래처등록</h2>'+roNote()+
     '<form class="form" id="pf2" autocomplete="off" style="margin-bottom:14px"><div class="fhead">'+
-    '<label class="f">거래처명<input name="name" required maxlength="60"'+dis()+'></label><label class="f">구분<select name="kind"'+dis()+'><option>매출처</option><option>매입처</option><option>매출·매입</option></select></label>'+
+    '<label class="f">거래처명<input name="name" required maxlength="60"'+dis()+'></label><label class="f">구분<select name="kind"'+dis()+'><option>매출처</option><option>매입처</option><option>매출·매입</option><option>시험기관</option><option>기타</option></select></label>'+
     '<label class="f">사업자번호<input name="bizNo" maxlength="12" placeholder="000-00-00000"'+dis()+'></label><label class="f">대표자<input name="ceo" maxlength="30"'+dis()+'></label>'+
     '<label class="f">담당자<input name="contact" maxlength="30"'+dis()+'></label><label class="f">연락처<input name="phone" maxlength="30"'+dis()+'></label><label class="f">이메일<input name="email" type="email" maxlength="60"'+dis()+'></label><label class="f">비고<input name="memo" maxlength="100"'+dis()+"></label>"+
     '</div><div class="factions"><button type="submit" class="pri" id="pt-go"'+dis()+'>신규 등록</button><button type="button" id="pt-cancel" hidden>수정 취소</button></div></form>'+
@@ -958,7 +962,7 @@ const V_whs={
     $("#wh-list").addEventListener("click",e=>{
       const b=e.target.closest("button");if(!b)return;const id=b.dataset.id;
       if(b.dataset.a==="ren"){const n=b.parentElement.querySelector("input").value.trim();if(!n)return toast("창고 이름을 입력하세요.",1);saveWhs(S.whs.map(w=>w.id===id?{id,name:n}:w),"창고 이름을 바꿨습니다.")}
-      if(b.dataset.a==="del"){if(S.whs.length<2)return toast("창고는 하나 이상 있어야 합니다.",1);if(S.items.some(i=>stockAt(i,id)!==0))return toast("재고가 남은 창고는 삭제할 수 없습니다. 먼저 다른 창고로 이동하세요.",1);confirmBtn(b,"정말 삭제",()=>saveWhs(S.whs.filter(w=>w.id!==id),"창고를 삭제했습니다."))}
+      if(b.dataset.a==="del"){if(id===EXT||id===BAD)return toast("시스템 창고(불량·파손, 외부 반출)는 삭제할 수 없습니다.",1);if(S.whs.length<2)return toast("창고는 하나 이상 있어야 합니다.",1);if(S.items.some(i=>stockAt(i,id)!==0))return toast("재고가 남은 창고는 삭제할 수 없습니다. 먼저 다른 창고로 이동하세요.",1);confirmBtn(b,"정말 삭제",()=>saveWhs(S.whs.filter(w=>w.id!==id),"창고를 삭제했습니다."))}
     });
     this.update(true);
   },
@@ -1028,7 +1032,7 @@ const V_my={
     const amt=S.items.reduce((a,it)=>a+totalStock(it)*num(it.inPrice),0);
     const sup=t=>S.slips.filter(s=>s.type===t&&String(s.date).startsWith(ym)).reduce((a,s)=>a+(s.lines||[]).reduce((b,l)=>b+num(l.supply),0),0);
     const recent=[...S.slips].sort((a,b)=>-chrono(a,b)).slice(0,10);
-    $("#my-b").innerHTML='<div class="tiles"><div class="tile"><span>등록 품목</span><b>'+fmt(S.items.length)+'</b></div><div class="tile"><span>재고금액 (입고단가 기준)</span><b>'+fmt(Math.round(amt))+'</b></div><div class="tile'+(low.length?" alert":"")+'"><span>안전재고 미달</span><b>'+fmt(low.length)+'</b></div><div class="tile"><span>이번 달 매출 공급가액</span><b>'+fmt(sup("sale"))+'</b></div><div class="tile"><span>이번 달 매입 공급가액</span><b>'+fmt(sup("purchase"))+"</b></div></div>"+
+    $("#my-b").innerHTML='<div class="tiles"><div class="tile"><span>등록 품목</span><b>'+fmt(S.items.length)+'</b></div><div class="tile"><span>재고금액 (입고단가 기준)</span><b>'+fmt(Math.round(amt))+'</b></div><div class="tile'+(low.length?" alert":"")+'"><span>안전재고 미달</span><b>'+fmt(low.length)+'</b></div><div class="tile"><span>외부 반출 중 (미회수)</span><b>'+fmt(S.items.reduce((x,it)=>x+stockAt(it,EXT),0))+'</b></div><div class="tile"><span>이번 달 매출 공급가액</span><b>'+fmt(sup("sale"))+'</b></div><div class="tile"><span>이번 달 매입 공급가액</span><b>'+fmt(sup("purchase"))+"</b></div></div>"+
       (S.items.length?"":'<div class="info">처음 쓰실 때 순서: ① 기초등록 &gt; 창고등록 ② 품목등록(엑셀로 올리기 가능) ③ 거래처등록 ④ BOM등록 ⑤ 기초재고입력. 이후 판매·구매·생산을 입력하면 재고가 자동으로 바뀝니다.</div>')+
       '<div class="cols2"><div><h2>안전재고 미달 품목</h2><div class="tw"><table class="g"><thead><tr><th>품목코드</th><th>품목명</th><th>재고</th><th>안전재고</th><th>부족</th></tr></thead><tbody>'+
       (low.length?low.slice(0,12).map(it=>'<tr class="low"><td class="code">'+esc(it.code)+"</td><td>"+esc(it.name)+'</td><td class="n">'+fmt(totalStock(it))+'</td><td class="n">'+fmt(it.safety)+'</td><td class="n">'+fmt(num(it.safety)-totalStock(it))+"</td></tr>").join(""):'<tr><td class="empty" colspan="5">미달 품목이 없습니다.</td></tr>')+
@@ -1043,6 +1047,122 @@ function stubView(top){
 }
 
 /* ================= router ================= */
+
+/* ================= 제출 / 회수 ================= */
+const PURPOSES=["KC 안전시험","전자파(EMC) 시험","성능시험","역회전 시험","RoHS 시험","샘플 제공","개발·제작 협의","펌웨어·수리","기타"];
+function extOutstanding(){
+  const m=new Map();
+  [...S.slips].sort(chrono).forEach(s=>{
+    if(s.type!=="lend"&&s.type!=="ret")return;
+    (s.lines||[]).forEach(l=>{
+      const k=(s.partnerName||"")+"|"+l.itemId;
+      const r=m.get(k)||{org:s.partnerName||"",itemId:l.itemId,lent:0,back:0,first:"",due:"",purposes:new Set(),broken:0};
+      if(s.type==="lend"){r.lent+=num(l.qty);if(!r.first)r.first=s.date;if(s.due&&(!r.due||s.due>r.due))r.due=s.due;if(s.purpose)r.purposes.add(s.purpose)}
+      else{r.back+=num(l.qty);if(l.cond&&l.cond!=="정상")r.broken+=num(l.qty)}
+      m.set(k,r);
+    });
+  });
+  m.forEach(r=>r.out=Math.round((r.lent-r.back)*10000)/10000);
+  return m;
+}
+const daysSince=d=>d?Math.floor((new Date(today())-new Date(d))/86400000):"";
+function lendEntry(){
+  let mode="lend",L=[];
+  const blank=()=>({code:"",qty:"",cond:"정상",note:""});
+  const outFor=(org,it)=>{const r=extOutstanding().get(org+"|"+it.id);return r?r.out:0};
+  const rowHtml=(i,l)=>'<tr><td class="idx">'+(i+1)+'</td><td class="c-code"><input data-i="'+i+'" data-f="code" list="dl-items" autocomplete="off" value="'+esc(l.code)+'" aria-label="품목코드 '+(i+1)+'행"'+dis()+'></td><td class="d" data-i="'+i+'" data-d="name"></td><td class="d" data-i="'+i+'" data-d="spec"></td><td class="d n" data-i="'+i+'" data-d="avail"></td><td class="c-num"><input data-i="'+i+'" data-f="qty" inputmode="decimal" style="text-align:right" value="'+esc(l.qty)+'" aria-label="수량 '+(i+1)+'행"'+dis()+'></td>'+
+    (mode==="ret"?'<td style="width:96px"><select data-i="'+i+'" data-f="cond" aria-label="상태 '+(i+1)+'행" style="height:28px"'+dis()+'>'+["정상","파손","불량"].map(c=>"<option"+(c===l.cond?" selected":"")+">"+c+"</option>").join("")+"</select></td>":"")+
+    '<td><input data-i="'+i+'" data-f="note" value="'+esc(l.note)+'" maxlength="60" aria-label="비고 '+(i+1)+'행" placeholder="시리얼, 메모"'+dis()+'></td><td><button type="button" class="xs" data-del="'+i+'" aria-label="'+(i+1)+'행 삭제"'+dis()+'>✕</button></td></tr>';
+  const render=()=>{
+    while(L.length<5)L.push(blank());
+    $("#lf-ed").innerHTML="<thead><tr><th>#</th><th>품목코드</th><th>품목명</th><th>규격</th><th>"+(mode==="lend"?"보내는창고 재고":"이 기관 미회수")+"</th><th>"+(mode==="lend"?"제출 수량":"회수 수량")+"</th>"+(mode==="ret"?"<th>상태</th>":"")+"<th>비고</th><th></th></tr></thead><tbody>"+L.map((l,i)=>rowHtml(i,l)).join("")+"</tbody>";
+    L.forEach((_,i)=>derive(i));
+  };
+  const derive=i=>{
+    const it=itemByCode(L[i].code),org=$("#lf-org").value.trim();
+    const set=(k,v)=>{const td=$('#lf-ed [data-i="'+i+'"][data-d="'+k+'"]');if(td)td.textContent=v};
+    set("name",it?it.name:(L[i].code?"(등록되지 않은 코드)":""));set("spec",it?it.spec||"":"");
+    set("avail",!it?"":mode==="lend"?fmt(stockAt(it,$("#lf-wh").value)):fmt(outFor(org,it)));
+  };
+  const sync=()=>{
+    mode=$("#lf-ret").checked?"ret":"lend";
+    $("#lf-wh-l").firstChild.textContent=mode==="lend"?"보내는창고":"정상품 받는창고";
+    $("#lf-purpose-l").hidden=mode!=="lend";$("#lf-due-l").hidden=mode!=="lend";
+    $("#lf-hint").textContent=mode==="lend"?"제출하면 보내는창고 재고가 줄고 '외부 반출' 창고로 옮겨집니다. 회사 재고 합계에는 계속 포함됩니다.":"회수하면 '외부 반출'에서 빠집니다. 상태가 정상이면 받는창고로, 파손·불량이면 '불량·파손' 창고로 들어갑니다.";
+    $("#lf-save").textContent=mode==="lend"?"제출 저장":"회수 저장";
+    render();
+  };
+  return {
+    mount(){
+      $("#main").innerHTML='<h2 class="ptitle"><span class="star" aria-hidden="true">★</span>제출/회수 입력</h2>'+roNote()+
+      '<form class="form" id="lf" autocomplete="off"><div class="fhead">'+
+      '<div class="f" role="radiogroup" aria-label="구분" style="display:flex;gap:14px;align-items:center;height:32px;align-self:end"><label class="chk"><input type="radio" name="lfm" id="lf-lend" checked'+dis()+'>제출 (내보냄)</label><label class="chk"><input type="radio" name="lfm" id="lf-ret"'+dis()+'>회수 (돌려받음)</label></div>'+
+      '<label class="f">일자<input type="date" id="lf-date" value="'+today()+'" required'+dis()+'></label>'+
+      '<label class="f">기관·업체<input id="lf-org" list="dl-partners" placeholder="KTL, KTC, 태원정공 등" required'+dis()+'></label>'+
+      '<label class="f" id="lf-wh-l">보내는창고<select id="lf-wh"'+dis()+'>'+whOptions(S.whs[0].id)+'</select></label>'+
+      '<label class="f" id="lf-purpose-l">목적<input id="lf-purpose" list="dl-purpose" placeholder="KC 안전시험 등"'+dis()+'></label>'+
+      '<label class="f" id="lf-due-l">회수 예정일<input type="date" id="lf-due"'+dis()+'></label>'+
+      '<label class="f">적요<input id="lf-note" maxlength="100"'+dis()+'></label></div>'+
+      '<datalist id="dl-purpose">'+PURPOSES.map(x=>'<option value="'+esc(x)+'"></option>').join("")+'</datalist>'+
+      '<div class="tw"><table class="g ed" id="lf-ed"></table></div>'+
+      '<div class="factions"><span class="hint" id="lf-hint"></span><span class="sp"></span><button type="submit" class="pri" id="lf-save"'+dis()+'>제출 저장</button></div></form>';
+      $("#lf-lend").addEventListener("change",sync);$("#lf-ret").addEventListener("change",sync);
+      $("#lf-org").addEventListener("input",()=>L.forEach((_,i)=>derive(i)));$("#lf-wh").addEventListener("change",()=>L.forEach((_,i)=>derive(i)));
+      $("#lf-ed").addEventListener("input",e=>{const t=e.target,f=t.dataset.f;if(!f)return;const i=+t.dataset.i;L[i][f]=t.value;
+        if(f==="code"&&i===L.length-1&&t.value){L.push(blank());$("#lf-ed").tBodies[0].insertAdjacentHTML("beforeend",rowHtml(L.length-1,L[L.length-1]))}
+        derive(i)});
+      $("#lf-ed").addEventListener("change",e=>{const t=e.target;if(t.dataset.f==="cond")L[+t.dataset.i].cond=t.value});
+      $("#lf-ed").addEventListener("click",e=>{const b=e.target.closest("button[data-del]");if(b){L.splice(+b.dataset.del,1);render()}});
+      $("#lf").addEventListener("submit",async e=>{
+        e.preventDefault();
+        const org=$("#lf-org").value.trim(),date=$("#lf-date").value;
+        if(!org)return toast("기관·업체를 입력하세요.",1);
+        const rows=L.filter(l=>String(l.code).trim());if(!rows.length)return toast("품목을 한 줄 이상 입력하세요.",1);
+        const out=[];const outs=extOutstanding();
+        for(const l of rows){
+          const it=itemByCode(l.code);if(!it)return toast("등록되지 않은 품목코드입니다: "+l.code,1);
+          const q=num(l.qty);if(q<=0)return toast(it.code+"의 수량을 0보다 크게 입력하세요.",1);
+          if(mode==="ret"){const o=(outs.get(org+"|"+it.id)||{out:0}).out;if(q>o)return toast(it.code+": "+org+"에 미회수 수량은 "+fmt(o)+"개입니다.",1)}
+          out.push({itemId:it.id,code:it.code,name:it.name,spec:it.spec||"",unit:it.unit||"",qty:q,cond:mode==="ret"?l.cond:"정상",note:l.note.trim(),toWh:mode==="ret"?(l.cond==="정상"?$("#lf-wh").value:BAD):EXT});
+        }
+        const p=S.partners.find(x=>x.name===org);
+        const slip=mode==="lend"?{type:"lend",date,wh:$("#lf-wh").value,toWh:EXT,partnerId:p?p.id:"",partnerName:org,purpose:$("#lf-purpose").value.trim(),due:$("#lf-due").value,note:$("#lf-note").value.trim(),lines:out}
+          :{type:"ret",date,wh:EXT,toWh:$("#lf-wh").value,partnerId:p?p.id:"",partnerName:org,note:$("#lf-note").value.trim(),lines:out};
+        const b=$("#lf-save");b.disabled=true;
+        try{const r=await saveSlip(slip);toast((mode==="lend"?"제출":"회수")+" 전표 "+r.no+" 저장했습니다.");L=[];$("#lf-note").value="";render()}catch(err){toast(errMsg(err),1)}
+        b.disabled=false;
+      });
+      sync();
+    },
+    update(){if($("#lf-ed"))L.forEach((_,i)=>derive(i))}
+  };
+}
+function lendList(){
+  return reportView("lend-list",{title:"제출/회수 현황",file:"submit_return_list",
+    filters:()=>periodFilters('<label class="f">구분<select id="f-k"><option value="">전체</option><option value="lend">제출</option><option value="ret">회수</option></select></label><label class="f">기관·업체<input id="f-org" list="dl-partners"></label>').replace('value="'+monthStart()+'"','value="2025-01-01"'),
+    bind:(box,run)=>{bindFilters(box,run);bindDelete(box)},
+    build(){
+      const k=$("#f-k").value,org=$("#f-org").value.trim(),rows=[];
+      S.slips.filter(s=>(s.type==="lend"||s.type==="ret")&&(!k||s.type===k)&&(!org||s.partnerName===org)&&inPeriod(s)).sort((a,b)=>-chrono(a,b)).forEach(s=>(s.lines||[]).forEach((l,i)=>{
+        if(!matchQ(s,l))return;
+        rows.push({cls:s.type==="ret"&&l.cond&&l.cond!=="정상"?"low":"",c:[s.date+"-"+String(s.no||"").split("-")[1],s.type==="lend"?'<span class="tag out">제출</span>':'<span class="tag in">회수</span>',s.partnerName||"",l.code,l.name,l.spec||"",num(l.qty),s.type==="ret"?(l.cond||"정상"):"",s.purpose||"",s.due||"",[s.note,l.note].filter(Boolean).join(" / "),S.names[s.by]||"",i===0?delBtn(s.id):""]});
+      }));
+      return {cols:[{h:"일자-No."},{h:"구분",html:1},{h:"기관·업체"},{h:"품목코드",code:1},{h:"품목명"},{h:"규격"},{h:"수량",n:1},{h:"상태"},{h:"목적"},{h:"회수예정일"},{h:"비고"},{h:"담당"},{h:"",html:1,noexport:1}],rows,asof:$("#f-from").value+" ~ "+$("#f-to").value,empty:"조건에 맞는 제출·회수 내역이 없습니다."};
+    }});
+}
+const rptExt=()=>reportView("rpt-ext",{title:"외부 반출 현황",file:"outstanding_submissions",
+  filters:()=>'<label class="f">기관·업체<input id="f-org" list="dl-partners" placeholder="전체"></label><label class="f">검색<input id="f-q" placeholder="품목코드, 품목명"></label><label class="chk"><input type="checkbox" id="f-all">회수 완료 건도 보기</label>',
+  bind:(box,run)=>bindFilters(box,run),
+  build(){
+    const org=$("#f-org").value.trim(),q=$("#f-q").value.trim().toLowerCase(),all=$("#f-all").checked,rows=[];let T=[0,0,0];
+    [...extOutstanding().values()].filter(r=>(all||r.out>0)&&(!org||r.org===org)).sort((a,b)=>a.org.localeCompare(b.org,"ko")||String(a.first).localeCompare(String(b.first))).forEach(r=>{
+      const it=itemById(r.itemId);if(!it)return;if(q&&!(it.code+" "+it.name).toLowerCase().includes(q))return;
+      const over=r.out>0&&r.due&&r.due<today();T=[T[0]+r.lent,T[1]+r.back,T[2]+r.out];
+      rows.push({cls:over?"low":"",c:[r.org,it.code,it.name,it.spec||"",r.lent,r.back,r.out,r.broken||"",r.first,r.out>0?daysSince(r.first):"",r.due||"",over?"회수 지연":(r.out>0?"반출 중":"회수 완료"),[...r.purposes].join(", ")]});
+    });
+    return {cols:[{h:"기관·업체"},{h:"품목코드",code:1},{h:"품목명"},{h:"규격"},{h:"제출",n:1},{h:"회수",n:1},{h:"미회수",n:1},{h:"회수 중 파손·불량",n:1},{h:"최초 제출일"},{h:"경과일",n:1},{h:"회수예정일"},{h:"상태"},{h:"목적"}],rows,foot:["합계","","","",T[0],T[1],T[2],"","","","","",""],
+      note:'<div class="hint" style="margin-bottom:8px">붉은 음영은 회수 예정일이 지난 건입니다. 회사 재고 합계에는 외부에 나가 있는 수량도 포함됩니다.</div>',empty:"외부에 나가 있는 품목이 없습니다."};
+  }});
 const V_users={
   mount(){
     $("#main").innerHTML='<h2 class="ptitle"><span class="star" aria-hidden="true">★</span>사용자 관리</h2>'+
@@ -1072,7 +1192,7 @@ const V_users={
 const VIEWS={users:()=>V_users,mypage:()=>V_my,items:()=>V_items,partners:()=>V_partners,whs:()=>V_whs,bom:()=>V_bom,company:()=>V_company,opening:()=>slipEntry("opening"),
   "sale-new":()=>slipEntry("sale"),"pur-new":()=>slipEntry("purchase"),"move-new":()=>slipEntry("move"),"adj-new":()=>slipEntry("adjust"),"prod-new":prodEntry,
   "sale-list":()=>tradeList("sale","판매현황","sales_list"),"pur-list":()=>tradeList("purchase","구매현황","purchase_list"),"prod-list":prodList,
-  "move-list":()=>simpleList("move","창고이동현황","transfer_list"),"adj-list":()=>simpleList("adjust","재고조정현황","adjustment_list"),
+  "move-list":()=>simpleList("move","창고이동현황","transfer_list"),"adj-list":()=>simpleList("adjust","재고조정현황","adjustment_list"),"lend-new":lendEntry,"lend-list":lendList,"rpt-ext":rptExt,
   "rpt-stock":rptStock,"rpt-wh":rptWh,"rpt-bom":rptBom,"rpt-ledger":rptLedger,"rpt-daily":rptDaily,"rpt-month":rptMonth,
   "stub-inv2":()=>stubView("inv2"),"stub-acc1":()=>stubView("acc1"),"stub-acc2":()=>stubView("acc2"),"stub-pay":()=>stubView("pay")};
 function topOf(id){return id==="mypage"?"my":id.startsWith("stub-")?id.slice(5):"inv1"}
@@ -1148,7 +1268,7 @@ async function init(){
   db.collection("partners").onSnapshot(s=>{S.partners=s.docs.map(d=>({id:d.id,...d.data()}));refresh()},bad);
   db.collection("boms").onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());S.boms=m;refresh()},bad);
   db.collection("slips").orderBy("at","desc").limit(1000).onSnapshot(s=>{S.slips=s.docs.map(d=>({id:d.id,...d.data()}));S.capped=s.size>=1000;loadNames();refresh()},bad);
-  db.doc("config/warehouses").onSnapshot(s=>{const l=s.exists&&s.data().list;if(Array.isArray(l)&&l.length){S.whs=l.map(w=>({id:String(w.id),name:String(w.name)}));refresh()}},bad);
+  db.doc("config/warehouses").onSnapshot(s=>{const l=s.exists&&s.data().list;if(Array.isArray(l)&&l.length){S.whs=withSysWh(l.map(w=>({id:String(w.id),name:String(w.name)})));refresh()}},bad);
   db.doc("config/company").onSnapshot(s=>{if(s.exists){const d=s.data();S.company={name:String(d.name||"이지이엔씨"),approvals:Array.isArray(d.approvals)?d.approvals.map(String):["담당","과장","팀장"]};refresh()}},bad);
 }
 function drawIcon(){

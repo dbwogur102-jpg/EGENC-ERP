@@ -3,3 +3,8 @@
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\EG-ERP"
   DeleteRegKey HKCU "Software\EG ERP"
 !macroend
+
+; always install for the current user only (no "all users / just me" page)
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
