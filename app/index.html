@@ -59,6 +59,9 @@ table.g tr.detail>td{background:#f7f9fd!important;padding:14px 18px 18px 34px;he
 .dt h4{margin:14px 0 6px;font-size:13.5px;color:var(--head-ink)}.dt-act{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.dt-act button{height:30px}
 .tw.mini{min-height:0;max-height:340px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}.tw.mini table.g td,.tw.mini table.g th{height:28px;font-size:13px}
 table.g .path{white-space:normal;min-width:190px;line-height:1.35}
+#pk{position:fixed;z-index:70;max-height:320px;overflow:auto;background:var(--surface);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 8px 24px rgba(20,30,50,.18);font-size:13.5px}#pk[hidden]{display:none}
+.pk-i{display:flex;gap:10px;align-items:baseline;padding:7px 12px;cursor:pointer;border-bottom:1px solid var(--line)}.pk-i:last-child{border-bottom:0}.pk-i:hover,.pk-i.on{background:var(--accent-soft)}
+.pk-i b{color:var(--accent-text);font-weight:600;white-space:nowrap}.pk-i span{flex:1;min-width:0;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pk-i em{font-style:normal;color:var(--muted);font-size:12.5px;white-space:nowrap}.pk-none{padding:12px;color:var(--muted)}
 table.g td.qi{color:var(--good);font-weight:700}table.g td.qo{color:var(--low-ink);font-weight:700}table.g .arr{color:#8d939c;margin:0 3px}
 .topright{margin-left:auto;display:flex;gap:12px;align-items:center;font-size:12.5px;color:var(--muted)}
 .topright button{height:28px;padding:0 10px;font-size:12.5px}
@@ -281,7 +284,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.04.5";
+const APP_VERSION="2026.12.04.6";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -1687,6 +1690,47 @@ function paintNav(){
 $("#side").addEventListener("click",e=>{const b=e.target.closest("button[data-fold]");if(!b)return;S.fold[b.dataset.fold]=!S.fold[b.dataset.fold];try{localStorage.setItem("erp-fold",JSON.stringify(S.fold))}catch(er){}paintNav();const n=$('#side button[data-fold="'+b.dataset.fold+'"]');if(n)n.focus()});
 $("#side").addEventListener("click",e=>{const a=e.target.closest("a[href^='#']");if(a&&a.getAttribute("href")==="#"+S.view){e.preventDefault();route()}});
 window.addEventListener("hashchange",route);
+
+/* ================= 품목 고르기 (코드·이름으로 찾기) ================= */
+(function(){
+  let box=null,cur=null,idx=-1,list=[],busy=false;
+  const close=()=>{if(box)box.hidden=true;cur=null;idx=-1;list=[]};
+  const pick=it=>{const t=cur;close();if(!t||!it)return;busy=true;t.value=it.code;t.dispatchEvent(new Event("input",{bubbles:true}));t.dispatchEvent(new Event("change",{bubbles:true}));busy=false;t.focus()};
+  const paint=()=>{
+    box.innerHTML=list.length?list.map((it,i)=>'<div class="pk-i'+(i===idx?" on":"")+'" data-i="'+i+'" role="option" aria-selected="'+(i===idx)+'"><b>'+esc(it.code)+'</b><span>'+esc(it.name+(it.spec&&it.spec!==it.name?" / "+it.spec:""))+'</span><em>재고 '+fmt(totalStock(it))+"</em></div>").join("")
+      :'<div class="pk-none">일치하는 품목이 없습니다. 설정 › 품목에서 먼저 등록하세요.</div>';
+    const on=box.querySelector(".pk-i.on");if(on)on.scrollIntoView({block:"nearest"});
+  };
+  const open=(t,fromFocus)=>{
+    const q=t.value.trim().toLowerCase();
+    const all=[...S.items].sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+    const exact=all.find(it=>String(it.code).toLowerCase()===q);
+    if(exact&&fromFocus){close();return}
+    list=q?all.filter(it=>(it.code+" "+it.name+" "+(it.spec||"")).toLowerCase().includes(q)):all;
+    if(exact&&list.length===1){close();return}
+    if(!box){box=document.createElement("div");box.id="pk";box.setAttribute("role","listbox");box.setAttribute("aria-label","품목 목록");document.body.appendChild(box);
+      box.addEventListener("mousedown",e=>{e.preventDefault();const r=e.target.closest(".pk-i");if(r)pick(list[+r.dataset.i])})}
+    cur=t;idx=-1;box.hidden=false;paint();
+    const r=t.getBoundingClientRect(),w=Math.max(r.width,460),h=Math.min(320,box.scrollHeight||320);
+    box.style.width=w+"px";box.style.left=Math.max(8,Math.min(r.left,window.innerWidth-w-8))+"px";
+    if(window.innerHeight-r.bottom<h+12&&r.top>h+12){box.style.top="";box.style.bottom=(window.innerHeight-r.top+2)+"px"}else{box.style.bottom="";box.style.top=(r.bottom+2)+"px"}
+  };
+  document.addEventListener("focusin",e=>{const t=e.target;if(!t||!t.matches)return;
+    if(t.matches('input[list="dl-items"]')){t.removeAttribute("list");t.dataset.pick="item";t.setAttribute("autocomplete","off");if(!t.placeholder||t.placeholder==="품목코드")t.placeholder="코드나 이름으로 찾기"}
+    if(t.dataset.pick==="item"&&!t.disabled&&!t.readOnly)open(t,true);else if(box&&!box.contains(t))close()});
+  document.addEventListener("input",e=>{const t=e.target;if(!busy&&t&&t.dataset&&t.dataset.pick==="item")open(t,false)});
+  document.addEventListener("click",e=>{const t=e.target;if(t&&t.dataset&&t.dataset.pick==="item"&&t===document.activeElement&&(!box||box.hidden))open(t,false)});
+  document.addEventListener("keydown",e=>{
+    if(!cur||!box||box.hidden)return;
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){if(!list.length)return;e.preventDefault();e.stopPropagation();idx=(idx+(e.key==="ArrowDown"?1:-1)+list.length)%list.length;paint()}
+    else if(e.key==="Enter"){const it=idx>=0?list[idx]:list.length===1?list[0]:null;if(it){e.preventDefault();e.stopPropagation();pick(it)}else close()}
+    else if(e.key==="Escape"){e.stopPropagation();close()}
+    else if(e.key==="Tab")close();
+  },true);
+  document.addEventListener("mousedown",e=>{if(box&&!box.hidden&&!box.contains(e.target)&&e.target!==cur)close()});
+  document.addEventListener("scroll",e=>{if(box&&!box.hidden&&e.target!==box&&!box.contains(e.target))close()},true);
+  window.addEventListener("resize",close);window.addEventListener("hashchange",close);
+})();
 
 /* ================= data ================= */
 function paintStatus(){
