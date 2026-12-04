@@ -281,7 +281,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.04.3";
+const APP_VERSION="2026.12.04.4";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -922,7 +922,9 @@ function prodEntry(){
 function periodFilters(extra){
   return '<label class="f">시작일<input type="date" id="f-from" value="'+monthStart()+'"></label><label class="f">종료일<input type="date" id="f-to" value="'+today()+'"></label>'+(extra||"")+'<label class="f">검색<input id="f-q" placeholder="품목코드, 품목명, 거래처, 적요"></label>';
 }
-function bindFilters(box,run){box.querySelector(".bar").addEventListener("input",run);box.querySelector(".bar").addEventListener("change",run)}
+/* 글자·날짜 칸은 input 이벤트로 이미 반영된다. blur 때 오는 change로 표를 다시 그리면 그 순간 누른 버튼 클릭이 사라지므로 select·체크박스만 change를 받는다 */
+const onPick=fn=>e=>{const t=e.target;if(t.tagName==="SELECT"||t.type==="checkbox"||t.type==="radio")fn(e)};
+function bindFilters(box,run){box.querySelector(".bar").addEventListener("input",run);box.querySelector(".bar").addEventListener("change",onPick(run))}
 function inPeriod(s){const f=$("#f-from").value,t=$("#f-to").value;return (!f||s.date>=f)&&(!t||s.date<=t)}
 function matchQ(s,l){const q=($("#f-q").value||"").trim().toLowerCase();if(!q)return true;return [l&&l.code,l&&l.name,s.partnerName,s.note,s.no].join(" ").toLowerCase().includes(q)}
 function delBtn(id){return S.canWrite?'<button type="button" class="xs danger" data-delslip="'+esc(id)+'">삭제</button>':""}
@@ -1140,7 +1142,7 @@ const V_items={
     const f=$("#itf");
     f.addEventListener("submit",e=>{e.preventDefault();this.save(f)});
     $("#it-cancel").addEventListener("click",()=>this.edit(null));
-    $(".bar").addEventListener("input",()=>this.update());$(".bar").addEventListener("change",()=>this.update());
+    $(".bar").addEventListener("input",()=>this.update());$(".bar").addEventListener("change",onPick(()=>this.update()));
     $("#it-t").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const id=b.dataset.id;
       if(b.dataset.a==="edit")this.edit(id);else if(b.dataset.a==="del")confirmBtn(b,"정말 삭제",()=>this.del(id))});
     $("#it-tpl").addEventListener("click",()=>exportTemplate());
@@ -1361,7 +1363,8 @@ function flowRows(match){
       const cond=l.cond&&l.cond!=="정상"?l.cond:"";
       let note=cleanNote([sl.note,l.note].filter(Boolean).join(" / "));
       if(cond)note=note.replace(new RegExp("\\s*/?\\s*상태:\\s*"+cond),"").replace(/^\s*\/\s*/,"");
-      rows.push({id:sl.id,date:sl.date,no:sl.no,kind,itemId:l.itemId,code:l.code,name:l.name,lot:l.lot||"",q,from,to,ext,cond,purpose:sl.purpose||"",note,by:sl.by,partner:sl.partnerName||""});
+      const cur=itemById(l.itemId);
+      rows.push({id:sl.id,date:sl.date,no:sl.no,kind,itemId:l.itemId,code:cur?cur.code:l.code,name:cur?cur.name:l.name,lot:l.lot||"",q,from,to,ext,cond,purpose:sl.purpose||"",note,by:sl.by,partner:sl.partnerName||""});
     };
     (sl.lines||[]).forEach(l=>{const q=num(l.qty);
       if(sl.type==="purchase")push(l,"purchase",q,sl.partnerName||"(받은 곳 미입력)",whName(sl.wh),"from");
