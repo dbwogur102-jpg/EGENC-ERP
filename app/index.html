@@ -51,7 +51,7 @@ table.g tr.grp td{background:#eef1f7;font-weight:700;color:var(--head-ink);heigh
 table.g tr.it{cursor:pointer}table.g tr.it.open td{background:#f0f4fd}table.g tr.it:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 table.g tr.it td.nm{min-width:250px;max-width:380px}table.g .caret{display:inline-block;width:16px;color:#8d939c;font-size:12px}
 table.g td.tot{font-weight:800;background:#fafbfd}table.g td.ext{color:var(--low-ink);font-weight:600}table.g td.pl{min-width:130px;max-width:260px}table.g td.lastc{font-size:12.5px;color:var(--ink2)}
-.pill{display:inline-block;margin:1px 4px 1px 0;padding:1px 8px;border-radius:10px;font-size:12.5px;white-space:nowrap}.pill b{font-weight:700}.pill.out{background:var(--low);color:var(--low-ink)}.pill.in{background:#e9f4ee;color:var(--good)}
+.pill{display:inline-block;margin:1px 4px 1px 0;padding:1px 8px;border-radius:10px;font-size:12.5px;white-space:nowrap}.pill b{font-weight:700}.pill.out{background:var(--low);color:var(--low-ink)}.pill.in{background:#e9f4ee;color:var(--good)}.pill.unk{background:#eef0f4;color:#5b616b}
 table.g tr.detail>td{background:#f7f9fd!important;padding:14px 18px 18px 34px;height:auto;white-space:normal;border-bottom:2px solid #c9d2e3}
 .dt h4{margin:14px 0 6px;font-size:13.5px;color:var(--head-ink)}.dt-act{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.dt-act button{height:30px}
 .tw.mini{min-height:0;max-height:340px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}.tw.mini table.g td,.tw.mini table.g th{height:28px;font-size:13px}
@@ -278,7 +278,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.04.1";
+const APP_VERSION="2026.12.04.2";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -1383,14 +1383,11 @@ function flowPath(r){
 }
 const flowTag=r=>'<span class="tag '+FLOW[r.kind][1]+'">'+FLOW[r.kind][0]+"</span>"+(r.cond?' <span class="tag out">'+esc(r.cond)+"</span>":"");
 const flowQty=r=>r.kind==="move"?fmt(r.q):(r.q>0?"+":"")+fmt(r.q);
-function sourcesOf(){
+function remainBySource(itemId){
+  /* 지금 남아 있는 재고(외부 반출·불량 포함)를 로트의 처음 받은 곳별로 묶는다 */
   const m=new Map();
-  S.slips.forEach(s=>{
-    const src=s.type==="purchase"||s.type==="opening"?(s.partnerName||""):s.type==="produce"?"자체 생산":"";
-    if(!src)return;
-    (s.lines||[]).forEach(l=>{let r=m.get(l.itemId);if(!r){r=new Map();m.set(l.itemId,r)}r.set(src,Math.round(((r.get(src)||0)+num(l.qty))*1e4)/1e4)});
-  });
-  return m;
+  lotsOf(itemId).forEach(r=>{if(!(r.total>0))return;const k=r.from||(String(r.lot).startsWith("재고조정")?"실사 조정":"출처 미기록");m.set(k,Math.round(((m.get(k)||0)+r.total)*1e4)/1e4)});
+  return [...m.entries()].sort((a,b)=>(a[0]==="출처 미기록")-(b[0]==="출처 미기록")||b[1]-a[1]);
 }
 function homeView(cat){
   cat=cat||"";
@@ -1399,7 +1396,7 @@ function homeView(cat){
   const render=()=>{
     const whs=S.whs.filter(w=>w.id!==EXT),N=whs.length+6;
     const outs=[...extOutstanding().values()].filter(r=>r.out>0);
-    const src=sourcesOf(),flows=flowRows(),last=new Map();
+    const flows=flowRows(),last=new Map();
     flows.forEach(r=>{if(!last.has(r.itemId))last.set(r.itemId,r)});
     const inHouse=it=>whs.filter(w=>w.id!==BAD).reduce((a,w)=>a+stockAt(it,w.id),0);
     /* 요약 */
@@ -1429,18 +1426,18 @@ function homeView(cat){
       const k=catOf(it);
       if(!cat&&k!==prev){prev=k;const g=its.filter(x=>catOf(x)===k);h+='<tr class="grp"><td colspan="'+N+'">'+esc(catLabel(k))+' <span>'+g.length+"종 · 합계 "+fmt(g.reduce((a,x)=>a+totalStock(x),0))+"</span></td></tr>"}
       const o=outs.filter(r=>r.itemId===it.id).map(r=>[r.org,r.out]);
-      const s=[...(src.get(it.id)||new Map()).entries()].sort((a,b)=>b[1]-a[1]);
+      const s=remainBySource(it.id);
       const lf=last.get(it.id),isOpen=st.open.has(it.id),isLow=num(it.safety)>0&&inHouse(it)<num(it.safety);
       whs.forEach((w,j)=>T[j]+=stockAt(it,w.id));TE+=stockAt(it,EXT);TA+=totalStock(it);
       h+='<tr class="it'+(isOpen?" open":"")+'" data-id="'+esc(it.id)+'" tabindex="0" aria-expanded="'+isOpen+'"><td class="wrap nm"><span class="caret" aria-hidden="true">'+(isOpen?"▾":"▸")+'</span><b>'+esc(it.name)+"</b>"+(isLow?' <span class="tag out">부족</span>':"")+'<div class="sub2"><span class="code2">'+esc(it.code)+"</span>"+esc(it.spec&&it.spec!==it.name?it.spec:"")+"</div></td>"+
-        whs.map(w=>cell(stockAt(it,w.id),w.id===BAD?"neg":"")).join("")+cell(stockAt(it,EXT),"ext")+'<td class="n tot">'+fmt(totalStock(it))+'</td><td class="wrap pl">'+pills(o,"out")+'</td><td class="wrap pl">'+pills(s,"in")+'</td><td class="lastc">'+(lf?esc(lf.date.slice(2))+" "+flowTag(lf):'<span class="mute">-</span>')+"</td></tr>";
+        whs.map(w=>cell(stockAt(it,w.id),w.id===BAD?"neg":"")).join("")+cell(stockAt(it,EXT),"ext")+'<td class="n tot">'+fmt(totalStock(it))+'</td><td class="wrap pl">'+pills(o,"out")+'</td><td class="wrap pl">'+(s.length?s.map(([o,n])=>'<span class="pill '+(o==="출처 미기록"?"unk":"in")+'">'+esc(o)+" <b>"+fmt(n)+"</b></span>").join(""):'<span class="mute">-</span>')+'</td><td class="lastc">'+(lf?esc(lf.date.slice(2))+" "+flowTag(lf):'<span class="mute">-</span>')+"</td></tr>";
       xrows.push({c:[it.code,it.name,it.spec||"",...whs.map(w=>stockAt(it,w.id)),stockAt(it,EXT),totalStock(it),o.map(x=>x[0]+" "+fmt(x[1])).join(", "),s.map(x=>x[0]+" "+fmt(x[1])).join(", "),lf?lf.date+" "+FLOW[lf.kind][0]:""]});
       if(isOpen)h+='<tr class="detail"><td colspan="'+N+'">'+detail(it,whs,o,flows.filter(r=>r.itemId===it.id))+"</td></tr>";
     });
-    $("#hv-t").innerHTML='<thead><tr><th>품목</th>'+whs.map(w=>'<th class="n">'+esc(w.name)+"</th>").join("")+'<th class="n">외부 반출</th><th class="n">합계</th><th>지금 나가 있는 곳</th><th>받은 곳 (누적)</th><th>최근 변동</th></tr></thead><tbody>'+
+    $("#hv-t").innerHTML='<thead><tr><th>품목</th>'+whs.map(w=>'<th class="n">'+esc(w.name)+"</th>").join("")+'<th class="n">외부 반출</th><th class="n">합계</th><th>지금 나가 있는 곳</th><th>남은 재고의 출처</th><th>최근 변동</th></tr></thead><tbody>'+
       (its.length?h:'<tr><td class="empty" colspan="'+N+'">'+(S.items.length?"조건에 맞는 품목이 없습니다.":"아직 등록된 품목이 없습니다. 왼쪽 '품목'에서 먼저 등록하세요.")+"</td></tr>")+"</tbody>"+
       (its.length?'<tfoot><tr><td>합계 ('+its.length+"종)</td>"+T.map(v=>'<td class="n">'+fmt(v)+"</td>").join("")+'<td class="n">'+fmt(TE)+'</td><td class="n">'+fmt(TA)+'</td><td colspan="3"></td></tr></tfoot>':"");
-    lastExport={cols:[{h:"품목코드"},{h:"품목명"},{h:"규격"},...whs.map(w=>({h:w.name})),{h:"외부 반출"},{h:"합계"},{h:"지금 나가 있는 곳"},{h:"받은 곳 (누적)"},{h:"최근 변동"}],rows:xrows};
+    lastExport={cols:[{h:"품목코드"},{h:"품목명"},{h:"규격"},...whs.map(w=>({h:w.name})),{h:"외부 반출"},{h:"합계"},{h:"지금 나가 있는 곳"},{h:"남은 재고의 출처"},{h:"최근 변동"}],rows:xrows};
   };
   const detail=(it,whs,o,fl)=>{
     const lots=lotsOf(it.id).filter(r=>Object.values(r.wh).some(x=>x));
@@ -1460,7 +1457,7 @@ function homeView(cat){
         '<div class="bar hv"><label class="f grow">검색<input id="hv-q" type="search" placeholder="품목코드, 품목명, 규격으로 찾기" value="'+esc(st.q)+'"></label><label class="chk"><input type="checkbox" id="hv-z"'+(st.zero?" checked":"")+'>재고 0 품목도 보기</label><span class="sp"></span><button type="button" id="hv-all">모두 접기</button><button type="button" id="hv-xls">엑셀</button></div>'+
         '<nav class="chips" id="hv-cats" aria-label="부품 종류"></nav>'+
         '<div class="tw cv hv"><table class="g" id="hv-t"></table></div>'+
-        '<p class="hint" style="margin-top:8px">품목 줄을 누르면 로트별 수량과 입출고 내역(어디서 받아서 어디로 보냈는지)이 펼쳐집니다.</p>';
+        '<p class="hint" style="margin-top:8px"><b>남은 재고의 출처</b>는 지금 남아 있는 수량(외부 반출·불량 포함)이 어디서 받은 것인지입니다. 품목 줄을 누르면 로트별 수량과 입출고 내역(어디서 받아서 어디로 보냈는지)이 펼쳐집니다.</p>';
       $("#hv-q").addEventListener("input",e=>{st.q=e.target.value;render()});
       $("#hv-z").addEventListener("change",e=>{st.zero=e.target.checked;render()});
       $("#hv-all").addEventListener("click",()=>{st.open.clear();render()});
