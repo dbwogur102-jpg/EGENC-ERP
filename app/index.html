@@ -281,7 +281,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.04.4";
+const APP_VERSION="2026.12.04.5";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -1126,11 +1126,25 @@ const rptMonth=()=>reportView("rpt-month",{title:"월별매출/매입현황",fil
 /* ================= master data views ================= */
 const ITEM_HEAD=["품목코드","품목명","규격","단위","품목구분","입고단가","출고단가","안전재고","부품분류"];
 const ITEM_KEYS=["code","name","spec","unit","group","inPrice","outPrice","safety","cat"];
+/* 품목코드를 비워 두면 품목명·규격에서 자동으로 만든다: 분류 약자 + 치수·모델명 */
+function autoCode(name,spec,cat,selfId){
+  const PRE={liu:"LIU",motor:"MTR",fan:"FAN",bellmouth:"BM",casing:"CS",filter:"FLT",cord:"CORD",mcul:"MCUL",cable:"CBL",converter:"CONV",downloader:"FWDL",ffu:"FFU"};
+  const k=cat||catOf({code:"",name,spec});
+  const t=(name+" "+(spec&&!name.includes(spec)?spec:"")).replace(/\s*[*×xX]\s*(?=\d)/g,"x");
+  const parts=[PRE[k]||"ITEM"];
+  if(/저차압/.test(t))parts.push("LP");
+  (t.match(/[A-Za-z0-9][A-Za-z0-9.+x-]*/g)||[]).forEach(w=>{const u=w.toUpperCase().replace(/[.+]/g,"").replace(/-+$/,"").replace(/(\d)X(?=\d)/g,"$1x");if(u&&!parts.includes(u))parts.push(u)});
+  let base=parts.slice(0,5).join("-").slice(0,26).replace(/-+$/,"");
+  if(parts.length===1)base+="-"+String(S.items.length+1).padStart(3,"0");
+  let code=base,n=2;
+  while(S.items.some(i=>String(i.code).toUpperCase()===code.toUpperCase()&&i.id!==selfId))code=base+"-"+(n++);
+  return code;
+}
 const V_items={
   mount(){
     $("#main").innerHTML='<h2 class="ptitle"><span class="star" aria-hidden="true">★</span>품목등록</h2>'+roNote()+
     '<form class="form" id="itf" autocomplete="off" style="margin-bottom:14px"><div class="fhead">'+
-    '<label class="f">품목코드<input name="code" required maxlength="30"'+dis()+'></label><label class="f">품목명<input name="name" required maxlength="60"'+dis()+'></label>'+
+    '<label class="f">품목코드<input name="code" maxlength="30" placeholder="비우면 자동으로 만듭니다"'+dis()+'></label><label class="f">품목명<input name="name" required maxlength="60"'+dis()+'></label>'+
     '<label class="f">규격<input name="spec" maxlength="60"'+dis()+'></label><label class="f">단위<input name="unit" maxlength="10" placeholder="EA, 대, SET"'+dis()+'></label>'+
     '<label class="f">품목구분<select name="group"'+dis()+">"+groupOptions("원재료")+'</select></label>'+
     '<label class="f">입고단가<input name="inPrice" inputmode="decimal" style="text-align:right"'+dis()+'></label><label class="f">출고단가<input name="outPrice" inputmode="decimal" style="text-align:right"'+dis()+'></label><label class="f">안전재고<input name="safety" inputmode="decimal" style="text-align:right"'+dis()+"></label>"+
@@ -1157,10 +1171,11 @@ const V_items={
   },
   async save(f){
     const d={code:f.code.value.trim(),name:f.name.value.trim(),spec:f.spec.value.trim(),unit:f.unit.value.trim(),group:f.group.value,inPrice:num(f.inPrice.value),outPrice:num(f.outPrice.value),safety:num(f.safety.value),cat:f.cat.value,updatedAt:Date.now()};
-    if(!d.code||!d.name)return toast("품목코드와 품목명을 입력하세요.",1);
+    if(!d.name)return toast("품목명을 입력하세요.",1);
+    const auto=!d.code;if(auto)d.code=autoCode(d.name,d.spec,d.cat,this.editId);
     if(S.items.some(i=>String(i.code)===d.code&&i.id!==this.editId))return toast("이미 등록된 품목코드입니다: "+d.code,1);
     const b=$("#it-go");b.disabled=true;
-    try{if(this.editId)await S.db.doc("items/"+this.editId).update(d);else await S.db.collection("items").add({...d,stock:{}});toast(this.editId?"품목을 수정했습니다.":"품목을 등록했습니다.");this.edit(null)}
+    try{if(this.editId)await S.db.doc("items/"+this.editId).update(d);else await S.db.collection("items").add({...d,stock:{}});toast((this.editId?"품목을 수정했습니다.":"품목을 등록했습니다.")+(auto?" 품목코드: "+d.code:""));this.edit(null)}
     catch(e){toast(errMsg(e),1)}
     b.disabled=false;
   },
