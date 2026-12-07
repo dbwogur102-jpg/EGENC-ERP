@@ -294,7 +294,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.04.7";
+const APP_VERSION="2026.12.07.1";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -662,7 +662,7 @@ const ED_COLS={
   purchase:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["로트·버전"],["수량",1],[""]],
   opening:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["로트·버전"],["수량",1],["단가",1],["금액",1],[""]],
   move:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["보내는창고 재고",1],["로트·버전"],["이동수량",1],[""]],
-  order:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["수량",1],[""]],
+  order:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["현재고",1],["수량",1],["단가",1],["공급가액",1],["부가세",1],["합계",1],[""]],
   adjust:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["장부수량",1],["실사수량",1],["차이",1],[""]],
   bom:[["#"],["품목코드"],["품목명"],["규격"],["단위"],["총재고",1],["소요량(1개당)",1],[""]]
 };
@@ -674,8 +674,8 @@ function makeEditor(table,kind,ctx){
   const d=(i,k,n)=>'<td class="d'+(n?" n":"")+'" data-i="'+i+'" data-d="'+k+'"></td>';
   const row=(i,l)=>{
     let h='<tr><td class="idx">'+(i+1)+"</td>"+inp(i,"code",l.code)+d(i,"name")+d(i,"spec")+d(i,"unit")+d(i,"stock",1)+lotCell(i,l);
-    if(kind==="sale")h+=inp(i,"qty",l.qty,1)+inp(i,"price",l.price,1)+d(i,"supply",1)+d(i,"vat",1)+d(i,"total",1);
-    else if(kind==="purchase"||kind==="order")h+=inp(i,"qty",l.qty,1);
+    if(kind==="sale"||kind==="order")h+=inp(i,"qty",l.qty,1)+inp(i,"price",l.price,1)+d(i,"supply",1)+d(i,"vat",1)+d(i,"total",1);
+    else if(kind==="purchase")h+=inp(i,"qty",l.qty,1);
     else if(kind==="opening")h+=inp(i,"qty",l.qty,1)+inp(i,"price",l.price,1)+d(i,"supply",1);
     else if(kind==="move"||kind==="bom")h+=inp(i,"qty",l.qty,1);
     else if(kind==="adjust")h+=inp(i,"actual",l.actual,1)+d(i,"diff",1);
@@ -736,7 +736,7 @@ function slipEntry(kind){
   const cfg={
     sale:{title:"판매 출고 입력",whLabel:"출고창고",partner:1,photo:1,pl:"받는 곳 (거래처)",vat:1,list:"sale-list",help:"판매를 저장하면 출고창고 재고가 줄어듭니다."},
     purchase:{title:"입고 입력",whLabel:"입고창고",partner:1,photo:1,pl:"받은 곳 (공급처)",list:"hist",help:"저장하면 입고창고 재고가 늘어납니다. 어디서 받았는지 '받은 곳'에 꼭 적어 주세요. 발주한 건이면 '발주 불러오기'에서 고르세요."},
-    order:{title:"발주 입력",whLabel:"입고예정창고",partner:1,pl:"발주처",due:1,list:"rpt-unrecv",help:"발주서는 재고를 바꾸지 않습니다. 물건이 들어오면 '입고 (받기)'에서 이 발주를 불러와 저장하세요. 남은 수량은 미입고 현황에서 봅니다."},
+    order:{title:"발주 입력",whLabel:"입고예정창고",partner:1,pl:"발주처",due:1,vat:1,extra:1,list:"rpt-unrecv",help:"발주서는 재고를 바꾸지 않습니다. 단가를 넣으면 발주 금액이 계산됩니다(비워도 저장됩니다). 물건이 들어오면 '입고 (받기)'에서 이 발주를 불러와 저장하세요. 남은 수량은 미입고 현황에서 봅니다."},
     opening:{title:"기초재고입력",whLabel:"창고",list:"rpt-wh",help:"ERP를 처음 쓸 때 현재 보유 재고를 한 번 입력합니다. 저장하면 해당 창고 재고에 더해집니다."},
     move:{title:"창고 이동 입력",photo:1,whLabel:"보내는창고",to:1,list:"move-list",help:"보내는창고 재고가 줄고 받는창고 재고가 늘어납니다."},
     adjust:{title:"재고 조정 입력",whLabel:"창고",list:"adj-list",help:"실제로 센 수량을 실사수량에 입력하면 장부와의 차이만큼 재고가 조정됩니다. 품목코드를 넣으면 실사수량에 장부수량이 미리 채워집니다."}
@@ -753,6 +753,7 @@ function slipEntry(kind){
       '<label class="f">'+cfg.whLabel+'<select id="sf-wh"'+dis()+">"+whOptions(kind==="sale"?(S.whs[1]||S.whs[0]).id:S.whs[0].id)+"</select></label>"+
       (cfg.to?'<label class="f">받는창고<select id="sf-to"'+dis()+">"+whOptions((S.whs[2]||S.whs[1]||S.whs[0]).id)+"</select></label>":"")+
       '<label class="f">적요<input id="sf-note" maxlength="100" placeholder="현장명, 메모"'+dis()+"></label>"+
+      (cfg.extra?'<label class="f">운송비·기타 비용 (원)<input id="sf-extra" inputmode="numeric" maxlength="12" placeholder="없으면 비워 두세요" style="text-align:right"'+dis()+"></label>":"")+
       (cfg.vat?'<label class="chk"><input type="checkbox" id="sf-novat"'+dis()+">부가세 없음 (영세·면세)</label>":"")+
       '</div><div class="tw"><table class="g ed" id="sf-ed"></table></div>'+
       (cfg.photo?photoFieldHtml("sf-ph"):"")+
@@ -795,10 +796,11 @@ function slipEntry(kind){
         const p=S.partners.find(x=>x.name===pn);
         const slip={type:kind,date,wh:c.wh,toWh:cfg.to?$("#sf-to").value:"",partnerId:p?p.id:"",partnerName:pn,note:$("#sf-note").value.trim(),lines:out,noVat:c.noVat};
         if(cfg.due)slip.due=$("#sf-due").value;
+        if(cfg.extra)slip.extraCost=Math.max(0,Math.round(num($("#sf-extra").value.replace(/,/g,""))));
         if(kind==="purchase"&&$("#sf-order").value)slip.orderId=$("#sf-order").value;
         const wantPrint=!!(e.submitter&&e.submitter.dataset.print);
         const btn=$("#sf-save");btn.disabled=true;
-        try{const s=await saveSlip(slip);const pm=await attachPhotos(s,ph);toast(cfg.title.replace("입력","")+" 전표 "+s.no+" 저장했습니다."+pm);ed.set([]);$("#sf-note").value="";if($("#sf-due"))$("#sf-due").value="";if(kind==="purchase"){$("#sf-order").value="";fillOrderSel()}if(wantPrint)printInvoice(s)}
+        try{const s=await saveSlip(slip);const pm=await attachPhotos(s,ph);toast(cfg.title.replace("입력","")+" 전표 "+s.no+" 저장했습니다."+pm);ed.set([]);$("#sf-note").value="";if($("#sf-due"))$("#sf-due").value="";if($("#sf-extra"))$("#sf-extra").value="";if(kind==="purchase"){$("#sf-order").value="";fillOrderSel()}if(wantPrint)printInvoice(s)}
         catch(err){toast(errMsg(err),1)}
         btn.disabled=false;
       });
@@ -823,17 +825,18 @@ const rptUnrecv=()=>reportView("rpt-unrecv",{title:"미입고 현황",file:"open
   bind:(box,run)=>{bindFilters(box,run);bindDelete(box);box.querySelector(".sheet").addEventListener("click",e=>{const b=e.target.closest("button[data-close]");if(!b)return;
     confirmBtn(b,"정말 종결",async()=>{try{await S.db.doc("slips/"+b.dataset.close).update({closed:true});toast("발주를 종결했습니다. 남은 수량은 더 이상 미입고로 보이지 않습니다.")}catch(er){toast(errMsg(er),1)}})})},
   build(){
-    const pf=$("#f-p").value.trim(),q=$("#f-q").value.trim().toLowerCase(),all=$("#f-all").checked,td=today();const rows=[];let tq=0,tr=0,tm=0;
+    const pf=$("#f-p").value.trim(),q=$("#f-q").value.trim().toLowerCase(),all=$("#f-all").checked,td=today();const rows=[];let tq=0,tr=0,tm=0,ta=0,tx=0;
     S.slips.filter(s=>s.type==="order"&&(!pf||s.partnerName===pf)).sort((a,b)=>-chrono(a,b)).forEach(o=>{
-      const ls=orderLines(o);const open=ls.some(l=>l.rem>0);if(!all&&!open)return;
-      ls.forEach((l,k)=>{if(!all&&l.rem<=0)return;if(q&&![l.code,l.name,o.note,o.partnerName].join(" ").toLowerCase().includes(q))return;
-        tq+=num(l.qty);tr+=l.recv;tm+=l.rem;
+      const ls=orderLines(o);const open=ls.some(l=>l.rem>0);if(!all&&!open)return;let first=true;
+      ls.forEach(l=>{if(!all&&l.rem<=0)return;if(q&&![l.code,l.name,o.note,o.partnerName].join(" ").toLowerCase().includes(q))return;
+        const amt=num(l.supply)+num(l.vat),ex=first?num(o.extraCost):0;
+        tq+=num(l.qty);tr+=l.recv;tm+=l.rem;ta+=amt;tx+=ex;
         const st=o.closed?'<span class="tag plan">종결</span>':l.rem<=0?'<span class="tag in">입고완료</span>':o.due&&o.due<td?'<span class="tag out">납기 지남</span>':l.recv>0?'<span class="tag adj">일부입고</span>':'<span class="tag mv">미입고</span>';
-        rows.push({c:[o.date+"-"+String(o.no||"").split("-")[1],o.partnerName||"",o.due||"",l.code,l.name,l.spec||"",num(l.qty),l.recv,l.rem,st,o.note||"",k===0?((open&&S.canWrite?'<button type="button" class="xs" data-close="'+esc(o.id)+'">종결</button> ':"")+delBtn(o.id)):""]})});
+        rows.push({c:[o.date+"-"+String(o.no||"").split("-")[1],o.partnerName||"",o.due||"",l.code,l.name,l.spec||"",num(l.qty),l.recv,l.rem,num(l.price)||"",amt||"",ex||"",st,o.note||"",first?((open&&S.canWrite?'<button type="button" class="xs" data-close="'+esc(o.id)+'">종결</button> ':"")+delBtn(o.id)):""]});first=false});
     });
-    return {cols:[{h:"발주일-No."},{h:"거래처명"},{h:"납기일"},{h:"품목코드",code:1},{h:"품목명"},{h:"규격"},{h:"발주수량",n:1},{h:"입고수량",n:1},{h:"미입고수량",n:1},{h:"상태",html:1},{h:"적요"},{h:"",html:1,noexport:1}],
-      rows,foot:["합계","","","","","",tq,tr,tm,"","",""],empty:all?"발주서가 없습니다. 왼쪽 더보기 > 발주 입력에서 입력하세요.":"아직 들어오지 않은 발주가 없습니다.",
-      note:'<div class="info">입고 (받기)에서 <b>발주 불러오기</b>로 입고하면 미입고수량이 자동으로 줄어듭니다. 더 받지 않을 발주는 <b>종결</b>을 누르세요.</div>'};
+    return {cols:[{h:"발주일-No."},{h:"거래처명"},{h:"납기일"},{h:"품목코드",code:1},{h:"품목명"},{h:"규격"},{h:"발주수량",n:1},{h:"입고수량",n:1},{h:"미입고수량",n:1},{h:"단가",n:1},{h:"발주금액",n:1},{h:"운송비·기타",n:1},{h:"상태",html:1},{h:"적요"},{h:"",html:1,noexport:1}],
+      rows,foot:["합계","","","","","",tq,tr,tm,"",ta,tx,"","",""],empty:all?"발주서가 없습니다. 왼쪽 더보기 > 발주 입력에서 입력하세요.":"아직 들어오지 않은 발주가 없습니다.",
+      note:'<div class="info">입고 (받기)에서 <b>발주 불러오기</b>로 입고하면 미입고수량이 자동으로 줄어듭니다. 더 받지 않을 발주는 <b>종결</b>을 누르세요. 발주금액은 부가세를 포함한 금액이고, 운송비·기타 비용은 발주 건마다 첫 줄에 한 번 나옵니다.</div>'};
   }});
 
 /* ================= 간편 재고조정 ================= */
