@@ -69,6 +69,8 @@ button.phb.has{border-color:#b9c7ee;background:#f3f6fe;color:var(--accent-text);
 .phb-h{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}.phb-h .sp{flex:1}.phb-empty{padding:48px 12px;text-align:center;color:var(--muted);border:1px dashed var(--line-strong);border-radius:8px}
 .phb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}.phb-grid figure.ph img{width:100%;height:160px;cursor:zoom-in}.phb-grid figure.ph button{position:absolute;right:6px;bottom:6px;background:#fff}
 .phb-big{display:flex;align-items:center;justify-content:center;gap:10px}.phb-big img{max-width:calc(100% - 100px);max-height:72vh;border-radius:6px;background:#eef0f4}.phb-big .nav{width:38px;height:56px;font-size:24px;border:1px solid var(--line-strong);background:#fff;border-radius:8px;cursor:pointer}.phb-cap{text-align:center;margin-top:8px;color:var(--muted);font-size:13px}
+#upd{position:fixed;right:20px;bottom:20px;z-index:95;display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:12px 14px;box-shadow:0 10px 30px rgba(20,30,50,.22);font-size:14px}#upd[hidden]{display:none}#upd div{display:flex;flex-direction:column;gap:2px;margin-right:6px}#upd span{font-size:12.5px;color:var(--muted)}#upd button{height:32px}
+@media print{#upd{display:none!important}}
 #pk{position:fixed;z-index:70;max-height:320px;overflow:auto;background:var(--surface);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 8px 24px rgba(20,30,50,.18);font-size:13.5px}#pk[hidden]{display:none}
 .pk-i{display:flex;gap:10px;align-items:baseline;padding:7px 12px;cursor:pointer;border-bottom:1px solid var(--line)}.pk-i:last-child{border-bottom:0}.pk-i:hover,.pk-i.on{background:var(--accent-soft)}
 .pk-i b{color:var(--accent-text);font-weight:600;white-space:nowrap}.pk-i span{flex:1;min-width:0;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pk-i em{font-style:normal;color:var(--muted);font-size:12.5px;white-space:nowrap}.pk-none{padding:12px;color:var(--muted)}
@@ -294,7 +296,7 @@ table.g .mute{color:#a2a8b2}
 /* ===== Supabase connection layer: provides the same db/user API the ERP screens use ===== */
 const SB_URL="https://vwxkqvamtdftxhebsxqg.supabase.co";
 const SB_KEY="sb_publishable_xXUm3k_mxtQ_b2mHvXqHqA_nX61OWwd";
-const APP_VERSION="2026.12.16.1";
+const APP_VERSION="2026.12.16.2";
 const ERP={sb:null,session:null,admin:false,me:"",ready:null};
 (function(){
   let resolveReady;ERP.ready=new Promise(r=>resolveReady=r);
@@ -1830,6 +1832,29 @@ function photoBox(id){
   box.hidden=false;paint();
 }
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("button[data-ph]");if(b){e.stopPropagation();photoBox(b.dataset.ph)}},true);
+
+/* ================= 켜 둔 채로 화면 업데이트 ================= */
+(function(){
+  const RAW="https://raw.githubusercontent.com/dbwogur102-jpg/EGENC-ERP/main/app/index.html";
+  const shellVer=(/EGERPShell\/(\d+)\.(\d+)\.(\d+)/.exec(navigator.userAgent)||[]).slice(1).map(Number);
+  const canLive=shellVer.length===3;
+  const newer=(a,b)=>{const x=String(a).split(".").map(Number),y=String(b).split(".").map(Number);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d>0}return false};
+  let last=0,found="",dismissed="";
+  const show=v=>{
+    let b=document.getElementById("upd");if(!b){b=document.createElement("div");b.id="upd";b.setAttribute("role","status");document.body.appendChild(b)}
+    b.innerHTML='<div><b>새 버전이 나왔습니다</b><span>'+esc(v)+(canLive?"":" · 프로그램을 껐다 켜면 적용됩니다")+'</span></div>'+(canLive?'<button type="button" class="pri" id="upd-go">지금 적용</button>':"")+'<button type="button" id="upd-x" aria-label="알림 닫기">나중에</button>';
+    b.hidden=false;
+    document.getElementById("upd-x").onclick=()=>{dismissed=v;b.hidden=true};
+    const go=document.getElementById("upd-go");if(go)go.onclick=()=>{go.disabled=true;go.textContent="적용 중…";location.href="file:///erp-update"+(location.hash||"")};
+  };
+  async function check(force){
+    if(!force&&Date.now()-last<5*60e3)return;last=Date.now();
+    try{const r=await fetch(RAW+"?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const m=/APP_VERSION="([^"]+)"/.exec(await r.text());
+      if(m&&newer(m[1],APP_VERSION)&&m[1]!==dismissed&&m[1]!==found){found=m[1];show(m[1])}}catch(e){}
+  }
+  window.ERP_checkUpdate=()=>check(true);
+  setTimeout(check,90e3);setInterval(check,10*60e3);window.addEventListener("focus",()=>check(false));
+})();
 
 /* ================= 품목 고르기 (코드·이름으로 찾기) ================= */
 (function(){

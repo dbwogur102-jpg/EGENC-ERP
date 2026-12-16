@@ -126,14 +126,46 @@ async function createMainWindow() {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
+  // The screen can tell which shell it runs in (live screen update needs 1.0.5+).
+  win.webContents.setUserAgent(win.webContents.getUserAgent() + " EGERPShell/" + app.getVersion());
+  // Fetch the newest screen again and show it without restarting the program.
+  let reloading = false;
+  const reloadLatest = async (hash) => {
+    if (reloading) return;
+    reloading = true;
+    try {
+      const page = await pickPage();
+      // A changing query makes this a real navigation even when the file path and #page are unchanged
+      // (otherwise Chromium treats it as a same-document jump and keeps the old screen).
+      const opts = { query: { r: String(Date.now()) } };
+      if (hash) opts.hash = hash;
+      await win.loadFile(page.file, opts);
+    } catch (e) {
+      try { win.reload(); } catch (e2) {}
+    }
+    reloading = false;
+  };
   win.webContents.on("will-navigate", (e, url) => {
+    // The screen asks for a live update by navigating to file:///erp-update#<current page>
+    let u = null;
+    try { u = new URL(url); } catch (err) {}
+    if (u && u.protocol === "file:" && /\/erp-update$/.test(u.pathname)) {
+      e.preventDefault();
+      reloadLatest(decodeURIComponent((u.hash || "").replace(/^#/, "")));
+      return;
+    }
     if (!url.startsWith("file://")) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); }
   });
   win.webContents.session.on("will-download", (e, item) => {
     item.setSaveDialogOptions({ title: "파일 저장", defaultPath: path.join(app.getPath("downloads"), item.getFilename()) });
   });
   win.webContents.on("before-input-event", (e, input) => {
-    if (input.type === "keyDown" && (input.key === "F5" || (input.control && input.key.toLowerCase() === "r"))) { win.reload(); e.preventDefault(); }
+    if (input.type === "keyDown" && (input.key === "F5" || (input.control && input.key.toLowerCase() === "r"))) {
+      e.preventDefault();
+      let hash = "";
+      try { hash = decodeURIComponent(new URL(win.webContents.getURL()).hash.replace(/^#/, "")); } catch (err) {}
+      reloadLatest(hash);
+    }
   });
   win.once("ready-to-show", () => { win.show(); if (splash && !splash.isDestroyed()) splash.destroy(); splash = null; });
   setStatus("화면 불러오는 중…");
